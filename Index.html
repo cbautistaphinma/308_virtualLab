@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="apps-script-url" content=""><meta name="viewport" content="width=device-width, initial-scale=1"><title>ITE 308 · Web lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f5ed;color:#172e31;font:16px/1.5 'Inter',system-ui,sans-serif}header{background:#133738;color:#fff;padding:15px max(5vw,20px);display:flex;align-items:center;gap:14px}header b{background:#dbf489;color:#133738;padding:4px 12px;border-radius:5px}main{max-width:1120px;margin:auto;padding:34px 20px 70px}h1,h2,h3,p{margin:0 0 10px}h1{font-size:clamp(32px,5vw,56px);line-height:1.1;letter-spacing:-.045em}h2{font-size:20px}small{color:#426966;font-weight:700}details,.panel{background:white;border:1px solid #cbd7cb;border-radius:12px;margin:16px 0;padding:18px 22px}summary{cursor:pointer;font-weight:700}ol{padding-left:22px}li{padding:3px 0}.split{display:grid;grid-template-columns:1fr 1fr;gap:12px}.pane{min-width:0;border:1px solid #ccd8d1;border-radius:8px;overflow:hidden}.bar{display:block;padding:9px 13px;background:#e5ece3;font-weight:650}textarea,input{width:100%;font:inherit;padding:10px;border:1px solid #829c95;border-radius:5px}.source{display:block;background:#142f32;color:#e5f7ce;border:0;border-radius:0;font:15px/1.6 'IBM Plex Mono',Menlo,monospace;height:300px;resize:vertical}iframe{width:100%;height:300px;background:white;border:0}button{border:0;border-radius:6px;background:#16594f;color:white;padding:10px 16px;font:inherit;font-weight:650;cursor:pointer}button:disabled{opacity:.6;cursor:default}label{display:block;font-weight:650;margin:8px 0}pre{overflow:auto;background:#edf2ea;padding:14px}video{display:block;max-width:100%;width:800px;background:#163738;margin:14px auto}output{display:block;margin:8px 0;color:#254d46}button:focus-visible,summary:focus-visible{outline:3px solid #b25e14}code{font-family:Menlo,monospace}@media(max-width:700px){.split{grid-template-columns:1fr}.panel,details{padding:14px}.source,iframe{height:230px}}
+</style></head><body>
+<header><b>ITE 308</b> Web Systems Virtual Lab</header><main>
+<small>SAS 5 / HTTP and HTML</small><h1>Build your About Me page</h1>
+<p>Trace a browser request, write your first profile, and submit the HTML that produced it.</p>
+<details open><summary>Lesson instructions</summary><ol>
+<li>Inspect the example HTTP exchange below. Identify the requested file and the response body.</li>
+<li>Inside <code>&lt;body&gt;</code>, add an <code>&lt;h1&gt;</code> heading and six paragraphs for a fictional name, address, phone, social handle, email, and philosophy.</li>
+<li>Change the heading to a paragraph and observe the preview. Restore the heading, then center the content with <code>style="text-align:center"</code> on the body.</li>
+<li>Download your page and open it in a browser. Submit your code and HTTP explanation below.</li></ol></details>
+<details><summary>Inspect the example HTTP exchange</summary><p>Simplified example of a browser requesting a page from a web server.</p><pre>GET /AboutMe.html HTTP/1.1
+Host: lab.example</pre><pre>HTTP/1.1 200 OK
+Content-Type: text/html
+
+&lt;h1&gt;About Me&lt;/h1&gt;
+&lt;p&gt;Name: Alex Cruz&lt;/p&gt;</pre></details>
+<details id="demo"><summary>Watch the captioned demonstration</summary><video id="movie" controls playsinline preload="none" aria-label="About Me lab demonstration"></video><output id="videoStatus"></output></details>
+<section class="panel"><h2>Student workspace</h2><div class="split">
+<div class="pane"><label class="bar" style="margin:0" for="html">AboutMe.html</label><textarea class="source" id="html" maxlength="40000" spellcheck="false"></textarea></div>
+<div class="pane"><span class="bar">Live preview</span><iframe id="preview" sandbox title="Student HTML preview"></iframe></div></div>
+<output id="draft" aria-live="polite"></output><button id="download">Download HTML</button></section>
+<form id="submission" class="panel"><h2>Submit your lab</h2><div class="split"><label>Learner ID<input id="learner" maxlength="80" required></label><label>Section<input id="section" maxlength="80" required></label></div>
+<label>What did the browser request and what did the server return?<textarea id="reflection" maxlength="2000" required rows="2"></textarea></label>
+<button id="submit">Submit to instructor</button><output id="status" role="status"></output></form>
+</main><script>
+const el = id => document.getElementById(id);
+const fields = ['html','learner','section','reflection'];
+const store = 'ite308.sas5.v1';
+const online = Boolean(window.google && google.script && google.script.run);
+const endpoint = document.querySelector('meta[name="apps-script-url"]').content;
+const pagesConnected = /^https:\/\/script\.google\.com\/(?:a\/[^/]+\/)?macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(endpoint);
+let receipt = crypto.randomUUID();
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(store)) || {}; } catch {}
+el('html').value = '<!doctype html>\n<html lang="en">\n<head><title>About Me</title></head>\n<body>\n\n</body>\n</html>';
+for (const key of fields) if (typeof saved[key] === 'string') el(key).value = saved[key];
+if (saved.id) receipt = saved.id;
+function values() { return Object.fromEntries(fields.map(key => [key, el(key).value])); }
+function render() {
+  el('preview').srcdoc = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">' + el('html').value;
+}
+function persist() {
+  try {
+    localStorage.setItem(store, JSON.stringify({...values(), id:receipt}));
+    el('draft').textContent = 'Draft saved in this browser.';
+  } catch { el('draft').textContent = 'Browser storage unavailable. Download your HTML to keep a copy.'; }
+}
+for (const key of fields) el(key).oninput = () => {
+  receipt = crypto.randomUUID();
+  if (key === 'html') render();
+  if (online || pagesConnected) el('status').textContent = '';
+  persist();
+};
+render();
+if (!online && !pagesConnected) {
+  el('submit').disabled = true;
+  el('status').textContent = 'Practice mode. Your instructor can enable submissions by connecting the class spreadsheet.';
+}
+el('download').onclick = () => {
+  const url = URL.createObjectURL(new Blob([el('html').value], {type:'text/html'}));
+  const a = document.createElement('a'); a.href = url; a.download = 'AboutMe.html'; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+};
+el('demo').ontoggle = () => {
+  if (!el('demo').open || el('movie').getAttribute('src')) return;
+  if (!online) { el('movie').src = 'SAS5-demo.mp4'; return; }
+  el('videoStatus').textContent = 'Loading video…';
+  google.script.run.withSuccessHandler(data => {
+    el('movie').src = 'data:video/mp4;base64,' + data;
+    el('videoStatus').textContent = '';
+  }).withFailureHandler(() => {el('videoStatus').textContent = 'Close and reopen the demonstration to retry.';}).getDemoVideo();
+};
+el('submission').onsubmit = event => {
+  event.preventDefault();
+  if (el('submit').disabled) return;
+  const payload = {...values(), id:receipt};
+  if (!online && pagesConnected) {
+    const post = document.createElement('form');
+    post.action = endpoint;
+    post.method = 'post';
+    post.target = '_blank';
+    post.rel = 'noopener';
+    for (const [name, value] of Object.entries(payload)) {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      input.value = value;
+      post.append(input);
+    }
+    document.body.append(post);
+    post.submit();
+    post.remove();
+    el('status').textContent = 'Check the Google tab for your save receipt. If sign-in is requested, sign in and retry from here.';
+    return;
+  }
+  el('submit').disabled = true;
+  el('status').textContent = 'Saving to the class sheet…';
+  google.script.run.withSuccessHandler(id => {
+    el('status').textContent = (id === receipt ? 'Submitted. Receipt ' : 'Earlier draft submitted. Receipt ') + id;
+    el('submit').disabled = false;
+  }).withFailureHandler(error => {
+    el('status').textContent = 'Save failed. ' + error.message + ' You can retry with this draft.';
+    el('submit').disabled = false;
+  }).submitLab(payload);
+};
+</script></body></html>
