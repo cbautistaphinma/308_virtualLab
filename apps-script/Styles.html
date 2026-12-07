@@ -73,6 +73,9 @@ h2.section{margin:28px 0 12px}
   body.focus .sidebar nav{padding:8px 0;width:100%;align-items:center}
   body.focus .navlink{width:36px;height:36px;justify-content:center;padding:0}
   body.focus .me{padding:6px 0}
+body.focus .me{flex-direction:column;gap:4px}body.focus .signout{margin-left:0}
+  body.focus main{padding-left:20px;padding-right:20px}
+}
 .signout{margin-left:auto;display:grid;place-items:center;width:32px;height:32px;flex:none;border-radius:6px;color:var(--muted-fg)}
 .preview-bar{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:50;display:flex;align-items:center;gap:10px;background:var(--primary);color:var(--primary-fg);padding:8px 8px 8px 14px;border-radius:999px;font-size:13px;font-weight:500;box-shadow:var(--shadow)}
 .preview-bar button{background:var(--background);color:var(--foreground);border-radius:999px}
@@ -86,9 +89,6 @@ h2.section{margin:28px 0 12px}
 body.focus .sgrade{display:none}
 @media(max-width:800px){.sgrade{display:none}}
 .signout:hover{background:var(--muted);color:var(--foreground)}
-body.focus .me{flex-direction:column;gap:4px}body.focus .signout{margin-left:0}
-  body.focus main{padding-left:20px;padding-right:20px}
-}
 /* card, alert, badge, progress */
 .card,.panel{background:var(--card);border:1px solid var(--border);border-radius:calc(var(--radius) + 4px);padding:20px 24px;margin:0 0 16px;box-shadow:var(--shadow-sm)}
 .notice{display:block;border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;margin:0 0 12px;background:var(--card)}
@@ -352,9 +352,15 @@ button.demo-btn{background:var(--destructive)}button.demo-btn:hover{background:#
   .editor,iframe.preview{height:340px}
   .person{grid-template-columns:1fr auto}.person>:nth-child(2){grid-column:1/-1;grid-row:2}.person>:nth-child(3){display:none}
   .keyrow,.filters{grid-template-columns:1fr}
-  .checkin .row{width:100%}.codeinput{flex:1}
+  .checkin .row{width:100%}
   .bigcode{font-size:40px}
   .card,.panel{padding:16px}
   .form{padding:4px 16px}
 }
+.coursehead{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px;margin-bottom:16px}
+.head-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
+.head-actions .checkin{margin:0;padding:4px 4px 4px 12px}
+@media(min-width:801px){.head-actions{flex-wrap:nowrap}.head-actions .checkin{flex-wrap:nowrap;gap:12px}.head-actions .codeinput{width:84px;height:32px;font-size:15px;letter-spacing:.2em}.head-actions .checkin button{height:32px}}
+.resume-btn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.resume-btn .ico{width:14px;height:14px}
+@media(max-width:800px){.head-actions,.head-actions>*{width:100%}.resume-btn{justify-content:center}}.codeinput{flex:1}
 </style>

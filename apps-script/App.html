@@ -550,8 +550,8 @@ function drawCheckin() {
       studentRefresh();
     } catch (e) { toast(errMsg(e), true); btn.disabled = false; }
   };
-  box.replaceChildren(h('div', {class: 'checkin'}, h('div', {}, h('strong', {}, 'Class has started.'),
-    h('span', {}, ' Enter the 4-digit code your instructor shows (closes ' + fmtDate(open[0].closesAt) + ').')),
+  box.replaceChildren(h('div', {class: 'checkin', title: 'Enter the 4-digit code your instructor shows'}, h('div', {}, h('strong', {}, 'Class started'),
+    h('span', {class: 'small'}, ' · until ' + new Date(open[0].closesAt).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}))),
   h('div', {class: 'row nowrap'}, code, btn)));
 }
 const GRADE_KEYS = ['start', 'practice', 'reflection', 'quiz', 'project'];
@@ -614,11 +614,11 @@ function studentCourse() {
         h('span', {class: 'toc-meta'}, mine.length ? [h('span', {class: 'meter thin'}, h('i', {style: 'width:' + Math.round(done / mine.length * 100) + '%'})), done + ' / ' + mine.length + ' done'] : pill('none', 'Not open yet'))),
       mine.length ? h('ol', {class: 'toc-acts'}, mine.map(l => h('li', {}, actRow(l)))) : null);
   });
-  view(h('div', {id: 'checkin'}),
-    h('header', {class: 'pagehead'}, h('span', {class: 'kicker'}, S.subject), h('h1', {}, c.title)),
-    resume ? h('p', {class: 'resume'}, h('span', {class: 'small muted'}, 'Continue where you left off:'),
-      h('button', {type: 'button', class: 'link', onclick: () => go(() => studentLab(resume.id))}, resume.subtitle + ' →')) : null,
-    h('h2', {class: 'section'}, 'Modules'),
+  view(h('header', {class: 'pagehead coursehead'},
+      h('div', {}, h('span', {class: 'kicker'}, S.subject), h('h1', {}, c.title)),
+      h('div', {class: 'head-actions'}, h('div', {id: 'checkin'}),
+        resume ? h('button', {type: 'button', class: 'ghost resume-btn', title: 'Continue where you left off', onclick: () => go(() => studentLab(resume.id))},
+          icon('play'), h('span', {}, 'Continue ', h('b', {}, resume.subtitle.split(/\s*·\s*/)[0]))) : null)),
     h('ol', {class: 'toc'}, toc));
   drawCheckin();
 }
