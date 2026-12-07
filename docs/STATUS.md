@@ -1,9 +1,13 @@
 # STATUS — CITE Virtual Lab LMS (ITE 308 + ITE 400)
 
 ## Start here
-Branch `lms-rebuild` (committed locally, not pushed). Live deployment is still the previous version until the 5 apps-script files are pasted and a **new version** is deployed (same /exec URL). Pages short link https://cbautistaphinma.github.io/308_virtualLab/ was returning 404 at last check even though deploy succeeded.
+`main` = the LMS build (merged + pushed 2026-12-07). GitHub is the single source: code, content, demo videos (`videos/`, served by Pages).
+Pages link works: https://cbautistaphinma.github.io/308_virtualLab/ (404 was a race with the old Jekyll build).
+Auto-deploy: `.github/workflows/deploy-apps-script.yml` (clasp 2.4.2) pushes `apps-script/` and updates the existing /exec deployment.
+It skips until set up: user runs `clasp login` once → set secret CLASPRC_JSON + variable SCRIPT_ID, and commit `apps-script/appsscript.json` (pulled from the live project; check no extra live files would be deleted by push).
+Videos: `tools/lesson-video/` (demo-page.cjs + make.mjs + one script per activity); output to `../Lesson Videos/`, copy mp4+srt to `videos/<subject>/`, set `video:` on the lab.
 
-**Next:** user reviews Module 1 (ITE 308) as the content template → then fill Modules 2–14 one at a time from the syllabus photos (`../*.jpeg`). ITE 400 needs its module list/syllabus (only Day 7 quiz exists).
+**Next:** finish auto-deploy setup → build ITE 308 Modules 2–14 (user approved: build all, review at end) with diagrams + demo videos → ITE 400 needs its syllabus.
 
 ## What exists
 - Catalog `apps-script/Labs.gs`: COURSES_ (subject → 14 modules → activities), WEIGHTS_ from syllabus (start 5, practice 35, reflection 15, quiz 15, project 30; pass 80% overall AND 80% Mastery).
