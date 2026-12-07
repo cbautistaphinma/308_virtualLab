@@ -433,6 +433,51 @@ const DIAGRAMS = {
       const v = stage.querySelector('.dg-verdict'); v.textContent = st.verdict || ''; v.classList.toggle('show', !!st.verdict);
     },
   },
+  'flex-grid': {
+    title: 'Flexbox for the menu, Grid for the cards',
+    build() {
+      const cards = ['Check-up', 'Vaccination', 'Laboratory'];
+      return h('div', {class: 'dg-fg'}, h('div', {class: 'dg-fg-page'},
+        h('div', {class: 'dg-fg-nav'}, h('b', {}, 'nav'), ['Home', 'Services', 'Book'].map(t => h('span', {}, t))),
+        h('div', {class: 'dg-fg-cards'}, h('b', {}, '.services'), cards.map(t => h('span', {}, t)))),
+        h('code', {class: 'dg-fg-css'}));
+    },
+    steps: [
+      {text: 'Without layout CSS, every element stacks: links and cards each take a full line.', nav: '', grid: '', css: '/* no layout yet */'},
+      {text: '`display: flex` on the `nav` puts its links in **one row**. Flexbox works in one direction.', nav: 'flex', grid: '', css: 'nav { display: flex; }'},
+      {text: '`gap` adds even space between the flex items, with no margins needed.', nav: 'flex gap', grid: '', css: 'nav { display: flex; gap: 16px; }'},
+      {text: '`display: grid` on `.services` with `gap`. On a phone it is still **one column**: mobile first.', nav: 'flex gap', grid: 'one', css: '.services { display: grid; gap: 16px; }'},
+      {text: 'On a wider screen the media query adds **three columns**. Grid controls rows and columns together.', nav: 'flex gap', grid: 'three', css: '@media (min-width: 768px) {\n  .services { grid-template-columns: repeat(3, 1fr); }\n}'},
+    ],
+    apply(stage, st) {
+      const nav = stage.querySelector('.dg-fg-nav'), cards = stage.querySelector('.dg-fg-cards');
+      nav.className = 'dg-fg-nav ' + st.nav; cards.className = 'dg-fg-cards ' + st.grid;
+      stage.querySelector('.dg-fg-css').textContent = st.css;
+    },
+  },
+  'breakpoints': {
+    title: 'One class list, three screen sizes',
+    build() {
+      const cls = [['base', 'grid'], ['base', 'gap-4'], ['c1', 'grid-cols-1'], ['sm', 'sm:grid-cols-2'], ['lg', 'lg:grid-cols-3']];
+      return h('div', {class: 'dg-bp'},
+        h('div', {class: 'dg-bp-cls'}, '<section class="', cls.map(([k, t]) => h('span', {'data-k': k}, t)), '">'),
+        h('div', {class: 'dg-bp-screen'}, h('div', {class: 'dg-bp-bar'}, h('span', {class: 'dg-bp-w'})), h('div', {class: 'dg-bp-grid'}, ['Check-up', 'Vaccination', 'Laboratory'].map(t => h('span', {}, t)))));
+    },
+    steps: [
+      {text: 'One `class` attribute describes the layout for **every** screen size. Watch which class is active.', w: 100, cols: 3, on: [], label: ''},
+      {text: 'On a phone (under 640 px), only the classes **without a prefix** apply: one column.', w: 34, cols: 1, on: ['base', 'c1'], label: '375 px · phone'},
+      {text: 'From **640 px** (`sm:`) the cards switch to two columns.', w: 62, cols: 2, on: ['base', 'sm'], label: '700 px · small tablet'},
+      {text: 'From **1024 px** (`lg:`) they switch to three. Larger prefixes win on larger screens.', w: 100, cols: 3, on: ['base', 'lg'], label: '1280 px · laptop'},
+      {text: 'This is **mobile first**: start with the phone layout, then add prefixes as the screen grows.', w: 34, cols: 1, on: ['base', 'c1'], label: '375 px · phone'},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-bp-cls span').forEach(sp => sp.classList.toggle('on', st.on.includes(sp.dataset.k)));
+      const scr = stage.querySelector('.dg-bp-screen');
+      scr.style.width = st.w + '%';
+      stage.querySelector('.dg-bp-grid').style.gridTemplateColumns = 'repeat(' + st.cols + ', 1fr)';
+      stage.querySelector('.dg-bp-w').textContent = st.label;
+    },
+  },
   'status-classes': {
     title: 'Status code classes in the clinic API',
     build() {
