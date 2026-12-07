@@ -1,0 +1,171 @@
+1
+00:00:00,400 --> 00:00:02,825
+Let's Practice five point two.
+
+2
+00:00:02,825 --> 00:00:05,500
+In this demonstration, you will build your first
+
+3
+00:00:05,500 --> 00:00:07,788
+React component, and use it to draw a
+
+4
+00:00:07,788 --> 00:00:10,600
+card for every doctor in the clinic.
+
+5
+00:00:11,251 --> 00:00:12,614
+Start with the lesson.
+
+6
+00:00:12,614 --> 00:00:14,601
+The diagram shows the idea:
+
+7
+00:00:14,601 --> 00:00:16,914
+the app is split into components.
+
+8
+00:00:16,914 --> 00:00:19,101
+The parent holds the data, and passes it
+
+9
+00:00:19,101 --> 00:00:21,176
+down to each card as props.
+
+10
+00:00:21,176 --> 00:00:23,626
+When you are ready, click Start.
+
+11
+00:00:24,302 --> 00:00:26,377
+This lab has two files.
+
+12
+00:00:26,377 --> 00:00:29,315
+React and Babel are already loaded, so script
+
+13
+00:00:29,315 --> 00:00:31,815
+dot js can use JSX.
+
+14
+00:00:31,815 --> 00:00:33,990
+The doctors array is the data.
+
+15
+00:00:33,990 --> 00:00:35,977
+The seven tasks on the left tick by
+
+16
+00:00:35,977 --> 00:00:38,477
+themselves as your code works.
+
+17
+00:00:39,177 --> 00:00:42,015
+Write a function called DoctorCard, with a capital
+
+18
+00:00:42,015 --> 00:00:43,827
+D. It receives props:
+
+19
+00:00:43,827 --> 00:00:46,577
+the name, the specialty, and whether the doctor
+
+20
+00:00:46,577 --> 00:00:49,252
+is available. It returns an article with the
+
+21
+00:00:49,252 --> 00:00:51,202
+class name card.
+
+22
+00:00:51,903 --> 00:00:54,141
+In App, use map to turn each doctor
+
+23
+00:00:54,141 --> 00:00:55,666
+into a DoctorCard.
+
+24
+00:00:55,666 --> 00:00:57,853
+Pass the data as props, and give each
+
+25
+00:00:57,853 --> 00:00:59,103
+card a key.
+
+26
+00:00:59,103 --> 00:01:02,203
+Four cards appear, from one component.
+
+27
+00:01:02,904 --> 00:01:04,042
+Now the badge.
+
+28
+00:01:04,042 --> 00:01:05,979
+Use the question mark operator:
+
+29
+00:01:05,979 --> 00:01:09,279
+if the doctor is available, show Available today.
+
+30
+00:01:09,279 --> 00:01:11,304
+If not, show Fully booked, and add the
+
+31
+00:01:11,304 --> 00:01:14,079
+class full, so it turns grey.
+
+32
+00:01:14,755 --> 00:01:16,930
+Under the heading, show how many doctors are
+
+33
+00:01:16,930 --> 00:01:19,943
+available. Do not type three by hand.
+
+34
+00:01:19,943 --> 00:01:21,768
+Count it from the data with filter, so
+
+35
+00:01:21,768 --> 00:01:23,580
+it is always right.
+
+36
+00:01:24,833 --> 00:01:26,845
+All seven tasks pass.
+
+37
+00:01:26,845 --> 00:01:29,571
+Answer the reflection, then click Submit, and click
+
+38
+00:01:29,571 --> 00:01:31,021
+again to confirm.
+
+39
+00:01:31,021 --> 00:01:33,433
+Your grade appears right away.
+
+40
+00:01:39,835 --> 00:01:42,973
+That's it. Next, in Let's Practice five point
+
+41
+00:01:42,973 --> 00:01:45,185
+three, you will use state and events to
+
+42
+00:01:45,185 --> 00:01:47,247
+build a booking widget that changes as the
+
+43
+00:01:47,247 --> 00:01:49,635
+patient clicks and types.

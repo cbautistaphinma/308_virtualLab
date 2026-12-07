@@ -555,6 +555,7 @@ const COURSES_ = {
           },
           {
             id: 'ite308-m5-practice2',
+            video: 'ite308/m5-practice2.mp4',
             component: 'practice',
             name: "Let's Practice 5.2 · Doctor directory with components and props",
             type: 'code',

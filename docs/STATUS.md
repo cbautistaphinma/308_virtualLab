@@ -12,7 +12,7 @@ Videos: `tools/lesson-video/` (demo-page.cjs + make.mjs + one script per activit
 Auto-grade on submit (2026-12-08): code tasks %, quiz choices (once full key is set; saving a key grades waiting quizzes), written items/reflections = completeness (30 words for long answers, 1 for pastes, per-item `min:`). gradedBy='auto', 'Auto · spot-check' pill; teacher can override/return.
 Checks: source/count/text/style/console/click/input (click/input take nested `then`); script.js with `defer` is moved to end of body in the preview. Checks run sequentially and async: actions wait one tick (80 ms for `react:true` labs, React re-renders after the event); inputs are set via the native value setter so React's onChange fires; React labs get a 20 s check timeout. M5 5.2/5.3 are React labs (JSX via Babel standalone, no imports: `const {useState} = React`).
 Activity pages: 1 Lesson (full width, outline, sticky head) → 2 activity (lesson drawer). Diagrams play only on screen. Buttons show spinners.
-**Next:** Modules 6–14 same template (M4 4.2 video published; demo-page.cjs preview is same-origin for filming so scripts can click inside it). Keys: give user a paste .tsv per module → M1 videos 1.1, 1.3 → ITE 400 syllabus.
+**Next:** Modules 6–14 same template (M4 4.2 + M5 5.2 videos published; demo page must live outside the scratchpad, e.g. `Lesson Videos/Module N/`, or Chrome can't open it; demo-page.cjs preview is same-origin for filming so scripts can click inside it). Keys: give user a paste .tsv per module → M1 videos 1.1, 1.3 → ITE 400 syllabus.
 
 ## What exists
 - Catalog `apps-script/Labs.gs`: COURSES_ (subject → 14 modules → activities), WEIGHTS_ from syllabus (start 5, practice 35, reflection 15, quiz 15, project 30; pass 80% overall AND 80% Mastery).
