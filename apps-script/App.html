@@ -30,6 +30,7 @@ function toast(msg, bad) {
 }
 async function go(render) {
   timers.forEach(clearInterval); timers = [];
+  document.body.classList.remove('focus');
   if (leaving) { const flush = leaving; leaving = null; await flush(); }
   presence.lab(null);
   render();
@@ -315,7 +316,7 @@ function drawShell() {
       route(S.page);
     })) : h('div', {class: 'subj one'}, S.subject),
     h('nav', {}, h('span', {class: 'navlabel'}, u.role === 'teacher' ? 'Teach' : 'Learn'), items.map(([id, text]) => h('button', {type: 'button', class: 'navlink' + (id === S.page ? ' on' : ''),
-      'aria-current': id === S.page ? 'page' : null, onclick: () => route(id)}, icon(id), h('span', {}, text)))),
+      'aria-current': id === S.page ? 'page' : null, title: text, onclick: () => route(id)}, icon(id), h('span', {}, text)))),
     h('div', {class: 'me'}, h('span', {class: 'avatar'}, initials(u.name)), h('span', {class: 'me-text'}, h('strong', {}, u.name), h('span', {}, u.email))));
 }
 function route(page) {
@@ -542,13 +543,25 @@ async function studentLab(labId, teacherPreview) {
   const reflect = lab.reflection ? h('label', {}, 'Reflection: ' + lab.reflection,
     h('textarea', {rows: 3, maxlength: 2000, readonly: !editable || preview, value: reflection,
       oninput: e => { reflection = e.target.value; changed(); }})) : null;
+  let wide = false;
+  try { wide = localStorage.getItem('lab:wide') === '1'; } catch (e) { /* ignore */ }
+  const layout = h('div', {class: 'lab' + (wide ? ' wide' : '')});
+  const sideBtn = h('button', {type: 'button', class: 'ghost', 'aria-pressed': String(wide)}, wide ? 'Show tasks' : 'Hide tasks');
+  sideBtn.onclick = () => {
+    wide = !wide;
+    layout.classList.toggle('wide', wide);
+    sideBtn.textContent = wide ? 'Show tasks' : 'Hide tasks';
+    sideBtn.setAttribute('aria-pressed', String(wide));
+    try { localStorage.setItem('lab:wide', wide ? '1' : '0'); } catch (e) { /* ignore */ }
+  };
+  document.body.classList.add('focus');
   view(
-    h('div', {class: 'row spread'}, h('button', {type: 'button', class: 'ghost',
-      onclick: () => go(teacherPreview ? teacherModules : () => studentModule(lab.module))}, '← ' + (teacherPreview ? 'Modules' : 'Module ' + lab.module)),
+    h('div', {class: 'row spread'}, h('div', {class: 'row'}, h('button', {type: 'button', class: 'ghost',
+      onclick: () => go(teacherPreview ? teacherModules : () => studentModule(lab.module))}, '← ' + (teacherPreview ? 'Modules' : 'Module ' + lab.module)), sideBtn),
     h('span', {class: 'row'}, compBadge(lab.component), pill(st), assignment ? h('span', {class: 'muted small'}, assignment.open ? fmtDue(assignment.due) : 'Closed') : null)),
     h('header', {class: 'pagehead tight'}, h('span', {class: 'kicker'}, lab.subject + ' · Module ' + lab.module + ' · ' + lab.title), h('h1', {}, lab.subtitle)),
     notices,
-    h('div', {class: 'lab'},
+    (layout.append(
       h('aside', {class: 'panel side'}, sideTabs, sideBody),
       h('section', {}, isForm ? form.el : work.el,
         h('div', {class: 'panel'}, reflect,
@@ -560,7 +573,7 @@ async function studentLab(labId, teacherPreview) {
                 if ((lab.files || []).includes('js')) download('script.js', files.js, 'text/javascript');
               }}, 'Download'),
               editable && !preview ? h('button', {type: 'button', class: 'ghost', onclick: () => { dirty = true; save(); }}, 'Save now') : null,
-              submitBtn))))));
+              submitBtn))))), layout));
   if (!isForm) refresh();
 }
 
@@ -687,7 +700,7 @@ async function teacherReview(email, queue, back) {
       h('h1', {}, student.name)),
     h('div', {class: 'row'}, compBadge(lab.component), pill(sub.status), student.late ? pill('late', 'Late') : null,
       h('span', {class: 'muted small'}, sub.submittedAt ? 'Submitted ' + fmtDate(sub.submittedAt) : 'Last saved ' + fmtDate(sub.savedAt))),
-    h('div', {class: 'review'},
+    (document.body.classList.add('focus'), h('div', {class: 'review'},
       h('section', {}, isForm ? form.el : work.el),
       h('aside', {class: 'panel side'},
         summary,
@@ -697,7 +710,7 @@ async function teacherReview(email, queue, back) {
         h('label', {}, 'Feedback to student', feedback),
         h('div', {class: 'row', style: 'margin-top:8px'},
           h('button', {type: 'button', onclick: () => act('grade')}, 'Save grade'),
-          h('button', {type: 'button', class: 'warn', onclick: () => act('return')}, 'Return for revision')))));
+          h('button', {type: 'button', class: 'warn', onclick: () => act('return')}, 'Return for revision'))))));
   if (!isForm) {
     work.refreshPreview();
     const result = await work.check();
