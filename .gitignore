@@ -3,3 +3,4 @@
 .DS_Store
 .clasprc.json
 .clasp.json
+.claude/*.local.md
