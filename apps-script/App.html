@@ -17,9 +17,20 @@ function h(tag, attrs, ...kids) {
 // In the teacher's student view, student writes are simulated: nothing reaches the sheet.
 const PREVIEW_FAKE = {saveDraft: () => ({savedAt: new Date().toISOString()}), submitLab: () => ({ok: true}), checkIn: () => ({}), ping: () => ({checkin: []}),
   getBootstrap: () => boot};
-const api = (name, ...args) => boot && boot.user && boot.user.preview && PREVIEW_FAKE[name]
+const api = (name, ...args) => markBusy(boot && boot.user && boot.user.preview && PREVIEW_FAKE[name]
   ? new Promise(ok => setTimeout(() => ok(PREVIEW_FAKE[name](...args)), 150))
-  : new Promise((ok, fail) => google.script.run.withSuccessHandler(ok).withFailureHandler(fail)[name](...args));
+  : new Promise((ok, fail) => google.script.run.withSuccessHandler(ok).withFailureHandler(fail)[name](...args)));
+// Any button whose click calls the server shows a spinner (and ignores extra clicks) until the server answers.
+let clickedBtn = null, clickedAt = 0;
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button'); if (b) { clickedBtn = b; clickedAt = Date.now(); } }, true);
+function markBusy(p) {
+  const b = clickedBtn;
+  if (!b || Date.now() - clickedAt > 400 || b.classList.contains('busy')) return p;
+  b.classList.add('busy'); b.setAttribute('aria-busy', 'true');
+  const done = () => { b.classList.remove('busy'); b.removeAttribute('aria-busy'); };
+  p.then(done, done);
+  return p;
+}
 let teacherBoot = null;
 // The student view is built on the server (a few seconds), so it is loaded in the background before the teacher clicks.
 const SV_CACHE = {};
@@ -1194,11 +1205,12 @@ function activityAdmin(lab, a) {
   const row = h('div', {class: 'arow' + (a.open ? ' is-open' : '')});
   const save = async () => {
     row.classList.add('saving');
+    state.replaceChildren(h('span', {class: 'spinner', 'aria-hidden': 'true'}), 'Saving…');
     try {
       boot.assignments = await api('setAssignment', lab.id, open.checked, due.value);
       state.textContent = open.checked ? 'Open' : 'Closed'; row.classList.toggle('is-open', open.checked);
       toast(lab.subtitle + (open.checked ? ' is open' + (due.value ? ', due ' + fmtDay(due.value) : '') + '.' : ' is closed.'));
-    } catch (e) { toast(errMsg(e), true); open.checked = !open.checked; }
+    } catch (e) { toast(errMsg(e), true); open.checked = !open.checked; state.textContent = open.checked ? 'Open' : 'Closed'; }
     row.classList.remove('saving');
   };
   open.onchange = save; due.onchange = save;

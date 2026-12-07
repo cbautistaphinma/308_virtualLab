@@ -249,10 +249,10 @@ iframe.checker{position:absolute;left:-10000px;top:0;width:1024px;height:768px;b
 .module>.bulk{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 20px;border-top:1px solid var(--border);background:#fafafa}
 .bulk input{width:auto}
 .acts-admin{border-top:1px solid var(--border)}
-.arow{display:grid;grid-template-columns:minmax(0,1fr) 112px 150px 112px 86px 80px;gap:12px;align-items:center;padding:10px 20px;border-top:1px solid var(--border);transition:opacity .2s}
+.arow{display:grid;grid-template-columns:minmax(0,1fr) 124px 150px 112px 86px 80px;gap:12px;align-items:center;padding:10px 20px;border-top:1px solid var(--border);transition:opacity .2s}
 .arow:first-child{border-top:0}
 .arow.ahead{padding-top:8px;padding-bottom:6px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted-fg)}
-.arow.saving{opacity:.55;pointer-events:none}
+.arow.saving{pointer-events:none}.arow.saving>:not(.aopen){opacity:.5}
 .arow input[type=date]{width:100%;padding:6px 8px;font-size:13px}
 .aname{display:flex;gap:8px;align-items:center;min-width:0;font-weight:500}.aname>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .aopen{display:flex;gap:8px;align-items:center;cursor:pointer;font-size:13px}.astate{color:var(--muted-fg)}.arow.is-open .astate{color:var(--success);font-weight:600}
@@ -431,4 +431,16 @@ nav.crumbs+.pagehead{margin-top:6px}
 .lab .side{top:calc(var(--labhead, 140px) + 16px);max-height:calc(100vh - var(--labhead, 140px) - 32px)}
 .lesson.read section{scroll-margin-top:calc(var(--labhead, 140px) + 16px)}
 @media(max-width:800px){.labhead{position:static;box-shadow:none}}
+
+/* loading feedback */
+@keyframes spin{to{transform:rotate(360deg)}}
+.spinner{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;flex:none}
+button.busy{position:relative;color:transparent!important;pointer-events:none}
+button.busy>*{visibility:hidden}
+button.busy::after{content:'';position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-9px 0 0 -9px;border:2px solid var(--foreground);border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+button.busy:not(.ghost)::after{border-color:var(--primary-fg);border-right-color:transparent}
+.ghost.busy::after,button.keybtn.busy::after,.navlink.busy::after,.steps .busy::after,.tabs .busy::after{border-color:var(--foreground);border-right-color:transparent}
+.navlink.busy{color:inherit!important}.navlink.busy>*{visibility:visible}.navlink.busy::after{left:auto;right:10px}
+.astate{display:inline-flex;align-items:center;gap:6px}
+@media(prefers-reduced-motion:reduce){.spinner,button.busy::after{animation-duration:2s}}
 </style>
