@@ -243,14 +243,28 @@ iframe.checker{position:absolute;left:-10000px;top:0;width:1024px;height:768px;b
 .module>summary{display:flex;gap:14px;align-items:center;cursor:pointer;list-style:none;padding:14px 20px}
 .module>summary::-webkit-details-marker{display:none}
 .module>summary:hover{background:#fafafa}
-.module .mod-n{display:grid;place-items:center;width:32px;height:32px;border-radius:var(--radius);background:var(--primary);color:var(--primary-fg);font-weight:600;font-size:13px;flex:none}
-.module .mod-body{display:flex;flex-direction:column}
-.module.empty .mod-n{background:var(--muted);color:var(--muted-fg)}.module.empty strong{color:var(--muted-fg);font-weight:500}.module.empty{box-shadow:none}
-.module>.bulk,.module>.admin{padding:14px 20px;border-top:1px solid var(--border)}
-.module>.bulk{background:#fafafa}
-.admin{display:flex;flex-direction:column;gap:10px}
-.bulk input,.admin input[type=date]{width:auto}
-details.keys summary{cursor:pointer;font-weight:500;font-size:13px}
+.module .mod-n,.later .mod-n{display:grid;place-items:center;width:32px;height:32px;border-radius:var(--radius);background:var(--primary);color:var(--primary-fg);font-weight:600;font-size:13px;flex:none}
+.module .mod-title{flex:1;min-width:0}
+.module .chev{font-size:20px;color:var(--muted-fg);transition:transform .2s}.module[open] .chev{transform:rotate(90deg)}
+.module>.bulk{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 20px;border-top:1px solid var(--border);background:#fafafa}
+.bulk input{width:auto}
+.acts-admin{border-top:1px solid var(--border)}
+.arow{display:grid;grid-template-columns:minmax(0,1fr) 112px 150px 112px 86px 80px;gap:12px;align-items:center;padding:10px 20px;border-top:1px solid var(--border);transition:opacity .2s}
+.arow:first-child{border-top:0}
+.arow.ahead{padding-top:8px;padding-bottom:6px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted-fg)}
+.arow.saving{opacity:.55;pointer-events:none}
+.arow input[type=date]{width:100%;padding:6px 8px;font-size:13px}
+.aname{display:flex;gap:8px;align-items:center;min-width:0;font-weight:500}.aname>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aopen{display:flex;gap:8px;align-items:center;cursor:pointer;font-size:13px}.astate{color:var(--muted-fg)}.arow.is-open .astate{color:var(--success);font-weight:600}
+input.switch{appearance:none;-webkit-appearance:none;width:34px;height:20px;border-radius:99px;background:var(--border);position:relative;cursor:pointer;flex:none;margin:0;padding:0;border:0;transition:background .2s}
+.switch::after{content:'';position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:left .2s}
+input.switch:checked{background:var(--success)}input.switch:checked::after{left:16px}
+.switch:focus-visible{outline:2px solid var(--ring,#2563eb);outline-offset:2px}
+.keybtn.ok{background:#ecfdf3;color:#067647;border:1px solid #abefc6}.keybtn.warn{background:#fffaeb;color:#b54708;border:1px solid #fedf89}
+.later h2{margin:0 0 8px}.later ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:6px 18px}
+.later li{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--muted-fg)}.later .mod-n{width:24px;height:24px;font-size:11px;background:var(--muted);color:var(--muted-fg)}
+.later{padding:16px 20px}
+.stack{display:flex;flex-direction:column;gap:10px}
 .keyrow{display:grid;grid-template-columns:1fr 260px;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)}
 table.book td:first-child{white-space:nowrap}
 
@@ -373,4 +387,5 @@ button.demo-btn{background:var(--destructive)}button.demo-btn:hover{background:#
 .crumbs .crumb:hover{color:var(--foreground);background:var(--accent)}
 .crumbs [aria-current]{color:var(--foreground);font-weight:500;padding:4px 0}
 nav.crumbs+.pagehead{margin-top:6px}
+@media(max-width:1000px){.module>summary{flex-wrap:wrap;padding:12px 16px}.module .mod-title{flex:1 1 calc(100% - 80px)}.module>summary .pill{margin-left:46px}.arow{grid-template-columns:auto 1fr auto;row-gap:8px}.arow.ahead{display:none}.aname{grid-column:1/-1}.arow input[type=date]{width:auto}.arow>:nth-child(4),.arow>:nth-child(5){justify-self:start}}
 </style>

@@ -248,7 +248,8 @@ function labById_(labId) {
 function labSummary_(lab) {
   return {id: lab.id, subject: lab.subject, tag: lab.tag, type: lab.type, title: lab.title, subtitle: lab.subtitle,
     module: lab.module, component: lab.component, video: lab.video || '',
-    hasKey: lab.type === 'form' && lab.items.some(it => it.kind === 'choice')};
+    hasKey: lab.type === 'form' && lab.items.some(it => it.kind === 'choice'),
+    choices: lab.type === 'form' ? lab.items.filter(it => it.kind === 'choice').length : 0};
 }
 
 function courseOutline_(subject) {
@@ -306,6 +307,13 @@ function scoreForm_(lab, answers, keys) {
 }
 
 /** Teacher answer-key editor: {itemNumber: 'a'..} for the lab's choice items. */
+/** How many answers are set per lab (counts only; the answers stay on the server). */
+function keyCounts_() {
+  const counts = {};
+  rows_('keys').forEach(r => { const id = String(r[0]).trim(); if (id && String(r[2]).trim()) counts[id] = (counts[id] || 0) + 1; });
+  return counts;
+}
+
 function getAnswerKey(labId) {
   requireTeacher_();
   labById_(labId);
@@ -546,7 +554,7 @@ function teacherBoot_(user) {
   rows_('media').forEach(r => { media[String(r[0]).trim()] = String(r[1]); });
   return {user, labs: LABS_.map(labSummary_), subjects: subjectList_(students_()),
     courses: Object.keys(COURSES_).map(courseOutline_), weights: WEIGHTS_, componentNames: COMPONENTS_, passing: PASSING_,
-    assignments: assignmentsFrom_(rows_('assignments')), media, sheetUrl: book_().getUrl()};
+    assignments: assignmentsFrom_(rows_('assignments')), media, keyCounts: keyCounts_(), sheetUrl: book_().getUrl()};
 }
 
 function teacherOverview(labId) {

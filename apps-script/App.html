@@ -1081,53 +1081,97 @@ async function teacherBook() {
 
 function teacherModules() {
   const c = course();
-  const blocks = c.modules.map(m => {
+  const built = c.modules.filter(m => subjectLabs().some(l => l.module === m.n));
+  const empty = c.modules.filter(m => !subjectLabs().some(l => l.module === m.n));
+  const asg = id => boot.assignments.find(a => a.labId === id) || {open: false, due: ''};
+  const blocks = built.map(m => {
     const labs = subjectLabs().filter(l => l.module === m.n);
-    const due = h('input', {type: 'date', 'aria-label': 'Due date for module ' + m.n, style: 'max-width:170px'});
+    const openCount = labs.filter(l => asg(l.id).open).length;
+    const dues = labs.map(l => asg(l.id)).filter(a => a.open && a.due).map(a => a.due).sort();
+    const due = h('input', {type: 'date', 'aria-label': 'Due date for all of module ' + m.n});
     const bulk = open => async () => {
       try { boot.assignments = await api('setModuleOpen', S.subject, m.n, open, due.value); toast('Module ' + m.n + (open ? ' opened.' : ' closed.')); go(teacherModules); }
       catch (e) { toast(errMsg(e), true); }
     };
-    const anyOpen = labs.some(l => (boot.assignments.find(a => a.labId === l.id) || {}).open);
-    return h('details', {class: 'panel module' + (labs.length ? '' : ' empty'), open: anyOpen},
-      h('summary', {}, h('span', {class: 'mod-n'}, m.n), h('span', {class: 'mod-body'}, h('strong', {}, m.title),
-        h('span', {class: 'muted small'}, labs.length ? labs.length + (labs.length === 1 ? ' activity' : ' activities') + (anyOpen ? ' · open' : '') : 'No activities yet'))),
-      labs.length ? h('div', {class: 'row bulk'}, h('span', {class: 'muted small'}, 'Whole module:'), due,
-        h('button', {type: 'button', onclick: bulk(true)}, 'Open all'), h('button', {type: 'button', class: 'ghost', onclick: bulk(false)}, 'Close all')) : null,
-      labs.map(lab => activityAdmin(lab)));
+    const meta = openCount ? h('span', {class: 'pill graded'}, openCount + ' of ' + labs.length + ' open' + (dues.length ? ' · due ' + fmtDay(dues[0]) : ''))
+      : h('span', {class: 'pill none'}, 'Closed · ' + labs.length + (labs.length === 1 ? ' activity' : ' activities'));
+    return h('details', {class: 'panel module', open: openCount > 0 || m.n === built[0].n},
+      h('summary', {}, h('span', {class: 'mod-n'}, m.n), h('strong', {class: 'mod-title'}, m.title), meta, h('span', {class: 'chev', 'aria-hidden': 'true'}, '›')),
+      h('div', {class: 'bulk'}, h('span', {class: 'muted small'}, 'Whole module'), h('label', {class: 'row nowrap inline small'}, 'Due', due),
+        h('button', {type: 'button', class: 'sm', onclick: bulk(true)}, 'Open all'), h('button', {type: 'button', class: 'ghost sm', onclick: bulk(false)}, 'Close all')),
+      h('div', {class: 'acts-admin'},
+        h('div', {class: 'arow ahead', 'aria-hidden': 'true'}, h('span', {}, 'Activity'), h('span', {}, 'Students'), h('span', {}, 'Due'), h('span', {}, 'Grading'), h('span', {}, 'Video'), h('span', {})),
+        labs.map(lab => activityAdmin(lab, asg(lab.id)))));
   });
-  view(h('header', {class: 'pagehead'}, h('span', {class: 'kicker'}, S.subject), h('h1', {}, 'Modules')), blocks);
+  const later = empty.length ? h('section', {class: 'panel later'}, h('h2', {class: 'section'}, 'Not built yet'),
+    h('ol', {}, empty.map(m => h('li', {}, h('span', {class: 'mod-n'}, m.n), m.title)))) : null;
+  view(h('header', {class: 'pagehead'}, h('span', {class: 'kicker'}, S.subject), h('h1', {}, 'Modules'),
+    h('p', {class: 'muted'}, 'Open activities to students and set due dates. Changes save as you make them.')), blocks, later);
 }
-function activityAdmin(lab) {
-  const a = boot.assignments.find(x => x.labId === lab.id) || {open: false, due: ''};
-  const open = h('input', {type: 'checkbox', checked: a.open, style: 'width:auto'});
-  const due = h('input', {type: 'date', value: a.due, 'aria-label': 'Due date', style: 'max-width:170px'});
-  const save = h('button', {type: 'button'}, 'Save');
-  save.onclick = async () => {
-    save.disabled = true;
-    try { boot.assignments = await api('setAssignment', lab.id, open.checked, due.value); toast(lab.subtitle + (open.checked ? ' is open.' : ' is closed.')); }
-    catch (e) { toast(errMsg(e), true); }
-    save.disabled = false;
+const fmtDay = d => { const x = new Date(d + 'T00:00:00'); return isNaN(x) ? d : x.toLocaleDateString(undefined, {month: 'short', day: 'numeric'}); };
+function activityAdmin(lab, a) {
+  const state = h('span', {class: 'astate'}, a.open ? 'Open' : 'Closed');
+  const open = h('input', {type: 'checkbox', role: 'switch', class: 'switch', checked: a.open, 'aria-label': 'Open ' + lab.subtitle + ' to students'});
+  const due = h('input', {type: 'date', value: a.due, 'aria-label': 'Due date for ' + lab.subtitle});
+  const row = h('div', {class: 'arow' + (a.open ? ' is-open' : '')});
+  const save = async () => {
+    row.classList.add('saving');
+    try {
+      boot.assignments = await api('setAssignment', lab.id, open.checked, due.value);
+      state.textContent = open.checked ? 'Open' : 'Closed'; row.classList.toggle('is-open', open.checked);
+      toast(lab.subtitle + (open.checked ? ' is open' + (due.value ? ', due ' + fmtDay(due.value) : '') + '.' : ' is closed.'));
+    } catch (e) { toast(errMsg(e), true); open.checked = !open.checked; }
+    row.classList.remove('saving');
   };
-  const video = h('input', {type: 'url', placeholder: lab.video ? 'Uses the course demo video. Paste a Drive or YouTube link to replace it.' : 'Video link (Google Drive or YouTube, optional)', value: boot.media[lab.id] || ''});
-  return h('div', {class: 'admin'},
-    h('div', {class: 'row spread'}, h('span', {class: 'row'}, compBadge(lab.component), h('strong', {}, lab.subtitle)),
-      h('button', {type: 'button', class: 'ghost', onpointerenter: () => prefetchLab(lab.id), onclick: () => go(() => studentLab(lab.id, true))}, 'Preview')),
-    h('div', {class: 'row'}, h('label', {class: 'row nowrap inline'}, open, 'Open to students'), h('span', {class: 'muted small'}, 'Due'), due, save),
-    h('div', {class: 'row nowrap'}, video, h('button', {type: 'button', class: 'ghost', onclick: async () => {
-      try { boot.media[lab.id] = await api('setLabVideo', lab.id, video.value); video.value = boot.media[lab.id]; toast('Video saved.'); }
-      catch (e) { toast(errMsg(e), true); }
-    }}, 'Save video')),
-    lab.hasKey ? keyEditor(lab) : null);
+  open.onchange = save; due.onchange = save;
+  const name = lab.subtitle.replace(/^Let's Practice /, '');
+  row.append(
+    h('span', {class: 'aname'}, compBadge(lab.component), h('span', {}, name)),
+    h('label', {class: 'aopen'}, open, state),
+    due,
+    gradingCell(lab),
+    videoCell(lab),
+    h('button', {type: 'button', class: 'ghost sm', onpointerenter: () => prefetchLab(lab.id), onclick: () => go(() => studentLab(lab.id, true))}, 'Preview'));
+  return row;
 }
-function keyEditor(lab) {
+function gradingCell(lab) {
+  if (!lab.hasKey) return h('span', {class: 'muted small'}, lab.type === 'code' ? 'Auto-checked' : 'You grade');
+  const n = (boot.keyCounts || {})[lab.id] || 0, total = lab.choices || 0;
+  const btn = h('button', {type: 'button', class: 'keybtn sm ' + (n >= total ? 'ok' : 'warn'), title: 'Set the correct answers'},
+    (n >= total ? '✓ Key ' : '⚠ Key ') + n + '/' + total);
+  btn.onclick = () => openDialog('Answer key · ' + lab.subtitle, keyEditor(lab, count => {
+    (boot.keyCounts = boot.keyCounts || {})[lab.id] = count;
+    btn.textContent = (count >= total ? '✓ Key ' : '⚠ Key ') + count + '/' + total;
+    btn.className = 'keybtn sm ' + (count >= total ? 'ok' : 'warn');
+  }), true);
+  return btn;
+}
+function videoCell(lab) {
+  const has = () => Boolean(boot.media[lab.id] || lab.video);
+  const btn = h('button', {type: 'button', class: 'ghost sm'});
+  const label = () => { btn.textContent = has() ? '▶ Video' : '+ Add'; };
+  label();
+  btn.onclick = () => {
+    const input = h('input', {type: 'url', value: boot.media[lab.id] || '', placeholder: 'https://drive.google.com/… or https://youtu.be/…'});
+    const save = h('button', {type: 'button'}, 'Save');
+    save.onclick = async () => {
+      save.disabled = true;
+      try { boot.media[lab.id] = await api('setLabVideo', lab.id, input.value); label(); toast(input.value ? 'Video saved.' : 'Video link removed.'); save.closest('dialog').close(); }
+      catch (e) { toast(errMsg(e), true); save.disabled = false; }
+    };
+    openDialog('Video · ' + lab.subtitle, h('div', {class: 'stack'},
+      lab.video ? h('p', {class: 'muted small'}, 'This activity already has the course demo video. Paste a link only to replace it with your own; leave empty to keep the course video.')
+        : h('p', {class: 'muted small'}, 'Optional. Paste a Google Drive (shared with PHINMA) or YouTube link; students see it above the lesson.'),
+      input, h('div', {}, save)));
+  };
+  return btn;
+}
+function keyEditor(lab, onSaved) {
   const box = h('div', {}, h('p', {class: 'muted'}, 'Loading…'));
-  const details = h('details', {class: 'keys', ontoggle: async () => {
-    if (!details.open || details.loaded) return;
-    details.loaded = true;
+  (async () => {
     let full, keys;
     try { [full, keys] = await Promise.all([api('openLab', lab.id), api('getAnswerKey', lab.id)]); }
-    catch (e) { box.replaceChildren(h('div', {class: 'notice bad'}, errMsg(e))); details.loaded = false; return; }
+    catch (e) { box.replaceChildren(h('div', {class: 'notice bad'}, errMsg(e))); return; }
     const picks = [];
     const rows = full.lab.items.map((item, i) => {
       if (item.kind !== 'choice') return null;
@@ -1141,15 +1185,15 @@ function keyEditor(lab) {
       save.disabled = true;
       const map = {};
       picks.forEach(([n, sel]) => { if (sel.value) map[n] = sel.value; });
-      try { await api('setAnswerKey', lab.id, map); toast('Answer key saved (' + Object.keys(map).length + ' of ' + picks.length + ' items).'); }
+      try { await api('setAnswerKey', lab.id, map); toast('Answer key saved (' + Object.keys(map).length + ' of ' + picks.length + ' items).'); if (onSaved) onSaved(Object.keys(map).length); }
       catch (e) { toast(errMsg(e), true); }
       save.disabled = false;
     };
     const written = full.lab.items.filter(it => it.kind !== 'choice').length;
     box.replaceChildren(h('p', {class: 'muted small'}, 'Pick the correct letter for each item. Students never see this.' +
       (written ? ' ' + written + ' written/link item(s) are graded by you.' : '')), h('div', {}, rows), h('div', {style: 'margin-top:10px'}, save));
-  }}, h('summary', {}, 'Answer key'), box);
-  return details;
+  })();
+  return box;
 }
 
 function teacherRoster() {
