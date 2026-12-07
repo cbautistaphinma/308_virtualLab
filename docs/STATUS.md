@@ -2,7 +2,7 @@
 
 ## Start here
 `main` = the LMS build (merged + pushed 2026-12-07). GitHub is the single source: code, content, demo videos (`videos/`, served by Pages).
-Pages link (`web/index.html`) shows the lab in a sandboxed full-screen iframe so github.io stays in the address bar; app sends `cite-lab-ready` via postMessage; not signed in → pop-up sign-in, frame retries every 10 s (user closes the pop-up). Safari/blocked 3P cookies → 'Open the lab in this tab'. Doc/Code.gs uses XFrameOptionsMode.ALLOWALL.
+Pages link (`web/index.html`) shows the lab in a sandboxed full-screen iframe so github.io stays in the address bar; app sends `cite-lab-ready` via postMessage; not signed in → pop-up sign-in, pop-up opens /exec?signin=1 → "You are signed in" + Close button → signed-in.html closes it and pings the lab tab (BroadcastChannel); frame also retries every 10 s. Safari/blocked 3P cookies → 'Open the lab in this tab'. Doc/Code.gs uses XFrameOptionsMode.ALLOWALL.
 Added this session: View as student, Sign out, sidebar grade card, compact course header, breadcrumbs + Back/Forward (google.script.history), faster sheet access.
 Auto-deploy: `.github/workflows/deploy-apps-script.yml` (clasp 2.4.2) pushes `apps-script/` and updates the existing /exec deployment.
 Set up and verified 2026-12-07 (secret CLASPRC_JSON, var SCRIPT_ID, live = @3). Local fallback: `.clasp.json` (gitignored) + `npx @google/clasp@2.4.2 push/deploy`.
