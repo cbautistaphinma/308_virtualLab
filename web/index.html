@@ -16,7 +16,7 @@ h1{font-size:20px;margin:0 0 4px}p{margin:0 0 12px;color:var(--muted)}
 .spin{width:22px;height:22px;border:3px solid var(--border);border-top-color:var(--fg);border-radius:50%;margin:8px auto;animation:s .8s linear infinite}
 @keyframes s{to{transform:rotate(360deg)}}
 a.btn{display:inline-block;background:var(--fg);color:#fff;text-decoration:none;font-weight:600;padding:10px 18px;border-radius:8px}
-#help{display:none}#cover.slow .spin,#cover.slow #wait{display:none}#cover.slow #help{display:block}
+#help{display:none}.small{font-size:13px}#signing a{color:var(--fg)}#cover.signing #help{display:none!important}#cover.slow .spin,#cover.slow #wait{display:none}#cover.slow #help{display:block}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}}
 </style>
 </head>
@@ -32,6 +32,11 @@ a.btn{display:inline-block;background:var(--fg);color:#fff;text-decoration:none;
       <p>Sign in with your <strong>@phinmaed.com</strong> Google account to open the lab.</p>
       <a class="btn" id="open" target="_top">Sign in to open the lab</a>
     </div>
+    <div id="signing" hidden>
+      <p>Finish signing in in the small window. The lab opens here by itself.</p>
+      <div class="spin" aria-hidden="true"></div>
+      <p class="small">Pop-up didn't appear, or still not loading? <a id="direct" target="_top">Open the lab in this tab</a></p>
+    </div>
   </div>
 </div>
 <script>
@@ -46,8 +51,24 @@ addEventListener('message', e => {
     ready = true; cover.classList.add('gone');
   }
 });
-document.getElementById('app').src = url;
+const frame = document.getElementById('app');
+frame.src = url;
 setTimeout(() => { if (!ready) cover.classList.add('slow'); }, 9000);
+document.getElementById('direct').href = url;
+// Sign-in can't happen inside a frame, and Google always returns to script.google.com afterwards. So sign-in runs in a
+// pop-up; this tab keeps reloading the frame until the signed-in lab reports ready, then closes the pop-up.
+document.getElementById('open').addEventListener('click', e => {
+  const w = window.open(url, 'cite-signin', 'width=520,height=680');
+  if (!w) return;                      // pop-up blocked: the link opens the lab in this tab instead
+  e.preventDefault();
+  cover.classList.add('signing'); document.getElementById('signing').hidden = false;
+  let tries = 0;
+  const retry = setInterval(() => {
+    if (ready) { clearInterval(retry); try { w.close(); } catch (err) { /* already closed */ } return; }
+    if (++tries > 18) { clearInterval(retry); return; }   // about 3 minutes; the direct link stays available
+    frame.src = url + (url.includes('?') ? '&' : '?') + 't=' + Date.now();
+  }, 10000);
+});
 </script>
 </body>
 </html>
