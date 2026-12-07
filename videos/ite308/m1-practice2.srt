@@ -1,0 +1,183 @@
+1
+00:00:00,375 --> 00:00:02,738
+Let's Practice one point two.
+
+2
+00:00:02,738 --> 00:00:05,700
+In this demonstration, you will build the status-code
+
+3
+00:00:05,700 --> 00:00:09,213
+reference page for our clinic appointment-booking API.
+
+4
+00:00:09,213 --> 00:00:10,863
+It is the same kind of page that
+
+5
+00:00:10,863 --> 00:00:15,775
+real APIs, like GitHub's, publish for app developers.
+
+6
+00:00:16,650 --> 00:00:18,525
+This is the activity page.
+
+7
+00:00:18,525 --> 00:00:20,813
+On the left are seven tasks.
+
+8
+00:00:20,813 --> 00:00:22,888
+Each one ticks by itself the moment your
+
+9
+00:00:22,888 --> 00:00:24,213
+code meets it.
+
+10
+00:00:24,213 --> 00:00:26,263
+In the middle is the code editor, and
+
+11
+00:00:26,263 --> 00:00:28,013
+on the right is a live preview of
+
+12
+00:00:28,013 --> 00:00:29,475
+your page.
+
+13
+00:00:30,126 --> 00:00:33,101
+Click inside the body of index dot html,
+
+14
+00:00:33,101 --> 00:00:36,039
+under the comment, and add an h1 heading:
+
+15
+00:00:36,039 --> 00:00:39,126
+Clinic Booking API, Status Codes.
+
+16
+00:00:39,126 --> 00:00:41,626
+Watch the first task tick.
+
+17
+00:00:42,352 --> 00:00:43,827
+Next, start a table.
+
+18
+00:00:43,827 --> 00:00:46,064
+Its first row holds the header cells:
+
+19
+00:00:46,064 --> 00:00:49,902
+Code, Meaning, and When our API returns it.
+
+20
+00:00:50,629 --> 00:00:53,366
+Now add one row for each status code.
+
+21
+00:00:53,366 --> 00:00:55,691
+Put the number inside a code tag, the
+
+22
+00:00:55,691 --> 00:00:59,641
+way professional API docs do, and describe exactly
+
+23
+00:00:59,641 --> 00:01:02,304
+when the clinic API sends it.
+
+24
+00:01:02,981 --> 00:01:05,593
+Look at four oh nine, Conflict.
+
+25
+00:01:05,593 --> 00:01:07,781
+That is what the second patient's app receives
+
+26
+00:01:07,781 --> 00:01:10,518
+when two people book the same nine-thirty slot
+
+27
+00:01:10,518 --> 00:01:11,919
+at the same moment.
+
+28
+00:01:11,919 --> 00:01:13,331
+The app can then say:
+
+29
+00:01:13,331 --> 00:01:16,956
+that slot was just taken, please pick another.
+
+30
+00:01:17,657 --> 00:01:19,707
+Add a link to a real reference that
+
+31
+00:01:19,707 --> 00:01:24,845
+uses HTTPS. MDN's list of HTTP status codes
+
+32
+00:01:24,845 --> 00:01:26,607
+is a good choice.
+
+33
+00:01:27,282 --> 00:01:29,819
+Switch to style dot css.
+
+34
+00:01:29,819 --> 00:01:32,545
+Merge the cell borders with border collapse, give
+
+35
+00:01:32,545 --> 00:01:34,982
+every cell a border and some padding, and
+
+36
+00:01:34,982 --> 00:01:37,957
+give the header cells a background color.
+
+37
+00:01:38,634 --> 00:01:41,184
+All seven tasks are now complete, and the
+
+38
+00:01:41,184 --> 00:01:43,847
+preview shows a clean reference table that any
+
+39
+00:01:43,847 --> 00:01:46,109
+app developer could follow.
+
+40
+00:01:46,785 --> 00:01:49,423
+Finally, answer the reflection question.
+
+41
+00:01:49,423 --> 00:01:52,210
+Then click Submit to instructor, and click once
+
+42
+00:01:52,210 --> 00:01:53,697
+more to confirm.
+
+43
+00:01:53,697 --> 00:01:57,360
+Your work also saves automatically while you type.
+
+44
+00:01:58,037 --> 00:02:01,000
+That's it. Next, in Let's Practice one point
+
+45
+00:02:01,000 --> 00:02:04,149
+three, you will inspect the HTTPS setup of
+
+46
+00:02:04,149 --> 00:02:06,012
+a real website.

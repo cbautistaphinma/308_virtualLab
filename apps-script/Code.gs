@@ -1,14 +1,18 @@
 /**
- * PHINMA Virtual Lab — Apps Script backend (multi-subject: ITE 308, ITE 400, ...).
+ * CITE Virtual Lab — Apps Script backend (multi-subject LMS: ITE 308, ITE 400, ...).
  * The class spreadsheet is the database. The domain-restricted deployment identifies
  * every caller; the Roster (student directory) and Teachers tabs decide access.
  */
 const DOMAIN_ = 'phinmaed.com';
+/** Course demo videos are published from the GitHub repo (videos/) by the Pages workflow. */
+const VIDEO_BASE_ = 'https://cbautistaphinma.github.io/308_virtualLab/videos/';
 const TABLES_ = {
   teachers: ['Teachers', ['Email', 'Name']],
   assignments: ['Assignments', ['Subject', 'Lab ID', 'Open', 'Due', 'Updated']],
   media: ['Lab Media', ['Lab ID', 'Video URL']],
   keys: ['Answer Keys', ['Lab ID', 'Item', 'Answer']],
+  sessions: ['Sessions', ['Session ID', 'Subject', 'Code', 'Opened at', 'Closes at', 'Opened by']],
+  attendance: ['Attendance', ['Key', 'Session ID', 'Subject', 'Email', 'Checked in at']],
   subs: ['Submissions', ['Key', 'Email', 'Lab ID', 'Subject', 'Status', 'HTML', 'CSS', 'Answers', 'Reflection',
     'Auto score', 'Saved at', 'Submitted at', 'Grade', 'Feedback', 'Graded at', 'Graded by']],
 };
@@ -77,8 +81,13 @@ function book_() {
 
 function sheet_(key) {
   const [name, header] = TABLES_[key];
-  const sheet = book_().getSheetByName(name);
-  if (!sheet) throw new Error('Missing "' + name + '" tab. Ask your instructor to run setupLab.');
+  const book = book_();
+  let sheet = book.getSheetByName(name);
+  if (!sheet) { // tabs added in later versions are created on first use
+    sheet = book.insertSheet(name);
+    sheet.getRange(1, 1, 1, header.length).setValues([header]).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
   checkHeader_(sheet, header);
   return sheet;
 }
@@ -150,9 +159,22 @@ function parseRoster_(values) {
 }
 
 function students_() {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('roster:v1');
+  if (hit) return JSON.parse(hit);
   const sheet = book_().getSheetByName(ROSTER_);
   if (!sheet) throw new Error('Missing "Roster" tab. Paste the student directory into a tab named Roster.');
-  return parseRoster_(sheet.getDataRange().getValues());
+  const list = parseRoster_(sheet.getDataRange().getValues());
+  const text = JSON.stringify(list);
+  if (text.length < 90000) cache.put('roster:v1', text, 60);
+  return list;
+}
+
+/** Teacher: re-read the Roster tab now instead of waiting for the 1-minute cache. */
+function reloadRoster() {
+  requireTeacher_();
+  CacheService.getScriptCache().remove('roster:v1');
+  return getBootstrap();
 }
 
 // ---------- Identity ----------
@@ -195,7 +217,16 @@ function labById_(labId) {
 }
 
 function labSummary_(lab) {
-  return {id: lab.id, subject: lab.subject, tag: lab.tag, type: lab.type, title: lab.title, subtitle: lab.subtitle};
+  return {id: lab.id, subject: lab.subject, tag: lab.tag, type: lab.type, title: lab.title, subtitle: lab.subtitle,
+    module: lab.module, component: lab.component, video: lab.video || '',
+    hasKey: lab.type === 'form' && lab.items.some(it => it.kind === 'choice')};
+}
+
+function courseOutline_(subject) {
+  const course = COURSES_[subject];
+  if (!course) return {subject, title: subject, modules: []};
+  return {subject, title: course.title, modules: course.modules.map(m => ({n: m.n, title: m.title,
+    objectives: m.objectives, activities: m.activities.map(a => a.id)}))};
 }
 
 function assignmentsFrom_(rows) {
@@ -209,7 +240,9 @@ function assignment_(labId) {
 
 function videoFor_(labId) {
   const row = rows_('media').find(r => String(r[0]).trim() === labId);
-  return row ? String(row[1]) : '';
+  if (row && String(row[1]).trim()) return String(row[1]);
+  const lab = LABS_.find(l => l.id === labId);
+  return lab && lab.video ? VIDEO_BASE_ + lab.video : '';
 }
 
 function embedUrl_(url) {
@@ -282,13 +315,15 @@ function setAnswerKey(labId, keys) {
 
 // ---------- Submissions ----------
 
+/** Answers cell: an array for form labs, {js} for code labs with a script.js file. */
 function parseAnswers_(text) {
-  try { const a = JSON.parse(text || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  try { const a = JSON.parse(text || '[]'); return a && typeof a === 'object' ? a : []; } catch (e) { return []; }
 }
 
 function subFrom_(row) {
   return {email: row[S_.email], labId: row[S_.lab], subject: row[S_.subject], status: row[S_.status] || 'draft',
-    html: row[S_.html], css: row[S_.css], answers: parseAnswers_(row[S_.answers]), reflection: row[S_.reflection],
+    html: row[S_.html], css: row[S_.css], answers: parseAnswers_(row[S_.answers]),
+    js: (parseAnswers_(row[S_.answers]) || {}).js || '', reflection: row[S_.reflection],
     auto: row[S_.auto] === '' ? null : Number(row[S_.auto]), savedAt: iso_(row[S_.saved]),
     submittedAt: iso_(row[S_.submitted]), grade: row[S_.grade] === '' ? null : Number(row[S_.grade]),
     feedback: row[S_.feedback], gradedAt: iso_(row[S_.gradedAt])};
@@ -339,7 +374,11 @@ function cleanWork_(lab, data, submit) {
       if (item.kind === 'choice') {
         return Number.isInteger(a) && a >= 0 && a < item.choices.length ? a : null;
       }
-      return text(a, LIMITS_.answer, 'answer ' + (i + 1));
+      const value = text(a, LIMITS_.answer, 'answer ' + (i + 1)).trim();
+      if (item.kind === 'url' && value && !/^https:\/\/[^\s<>"]+$/.test(value)) {
+        throw new Error('Item ' + (i + 1) + ': paste a full link starting with https://');
+      }
+      return value;
     });
     work.answers = JSON.stringify(clean);
     if (work.answers.length > LIMITS_.answers) throw new Error('Your answers are too long.');
@@ -347,6 +386,7 @@ function cleanWork_(lab, data, submit) {
   } else {
     work.html = text(data.html, LIMITS_.html, 'the HTML');
     work.css = text(data.css, LIMITS_.css, 'the CSS');
+    if ((lab.files || []).indexOf('js') >= 0) work.answers = JSON.stringify({js: text(data.js, LIMITS_.html, 'the JavaScript')});
     const auto = Number(data.auto);
     work.auto = Number.isFinite(auto) ? Math.max(0, Math.min(100, Math.round(auto))) : '';
     if (submit && !work.html.trim()) throw new Error('Your HTML is empty.');
@@ -418,7 +458,18 @@ function bootstrap_(user) {
     return Object.assign(labSummary_(lab), {assignment, sub,
       late: Boolean(sub && isLate_(sub.submittedAt && new Date(sub.submittedAt), assignment && assignment.due))});
   }).filter(Boolean);
-  return {user, labs};
+  const sessions = sessionsFrom_(rows_('sessions'));
+  const attendance = rows_('attendance').filter(r => norm_(r[3]) === user.email);
+  const today = dateKey_(new Date());
+  const grades = {};
+  const courses = user.subjects.map(subject => {
+    const held = sessions.filter(x => x.subject === subject).length;
+    const attended = attendance.filter(r => String(r[2]) === subject).length;
+    grades[subject] = computeGrades_(LABS_.filter(l => l.subject === subject), assignments, mine, held, attended, today);
+    return courseOutline_(subject);
+  });
+  return {user, labs, courses, grades, checkin: pendingCheckins_(user, sessions, attendance), weights: WEIGHTS_,
+    componentNames: COMPONENTS_, passing: PASSING_};
 }
 
 function getBootstrap() { return bootstrap_(currentUser_()); }
@@ -456,6 +507,7 @@ function teacherBoot_(user) {
   const media = {};
   rows_('media').forEach(r => { media[String(r[0]).trim()] = String(r[1]); });
   return {user, labs: LABS_.map(labSummary_), subjects: subjectList_(students_()),
+    courses: Object.keys(COURSES_).map(courseOutline_), weights: WEIGHTS_, componentNames: COMPONENTS_, passing: PASSING_,
     assignments: assignmentsFrom_(rows_('assignments')), media, sheetUrl: book_().getUrl()};
 }
 
@@ -544,24 +596,74 @@ function setLabVideo(labId, url) {
   return embed;
 }
 
+// ---------- Grading (syllabus weights) ----------
+
+function round1_(x) { return x == null ? null : Math.round(x * 10) / 10; }
+
+function weighted_(scores, keys) {
+  let sum = 0, weight = 0;
+  keys.forEach(k => { if (scores[k] != null) { sum += WEIGHTS_[k] * scores[k]; weight += WEIGHTS_[k]; } });
+  return weight ? round1_(sum / weight) : null;
+}
+
+/**
+ * Cumulative grade for one student in one subject.
+ * An activity counts once it has been assigned: graded work counts its grade; work that is missing after the
+ * due date (or after the activity was closed) counts 0; submitted/returned work waiting for grading is left out.
+ */
+function computeGrades_(labs, assignments, subs, held, attended, todayKey) {
+  const comps = {};
+  ['practice', 'reflection', 'quiz', 'project'].forEach(c => {
+    const scores = [];
+    labs.filter(l => l.component === c).forEach(l => {
+      const a = assignments.find(x => x.labId === l.id);
+      if (!a) return;
+      const s = subs.find(x => x.labId === l.id);
+      if (s && s.status === 'graded' && s.grade != null) scores.push(Number(s.grade));
+      else if (s && (s.status === 'submitted' || s.status === 'returned')) return;
+      else if (!a.open || (a.due && a.due < todayKey)) scores.push(0);
+    });
+    comps[c] = scores.length ? round1_(scores.reduce((x, y) => x + y, 0) / scores.length) : null;
+  });
+  comps.start = held ? round1_(Math.min(100, attended / held * 100)) : null;
+  const effortful = weighted_(comps, ['start', 'practice', 'reflection']);
+  const mastery = weighted_(comps, ['quiz', 'project']);
+  const final = weighted_(comps, ['start', 'practice', 'reflection', 'quiz', 'project']);
+  const status = final == null ? 'none'
+    : final >= PASSING_ && (mastery == null || mastery >= PASSING_) ? 'on-track' : 'at-risk';
+  return {components: comps, effortful, mastery, final, status, attended, held};
+}
+
+function gradebook_(subject) {
+  const labs = LABS_.filter(l => l.subject === subject);
+  const assignments = assignmentsFrom_(rows_('assignments'));
+  const subs = subSummaries_();
+  const held = sessionsFrom_(rows_('sessions')).filter(x => x.subject === subject).length;
+  const attendance = rows_('attendance').filter(r => String(r[2]) === subject);
+  const today = dateKey_(new Date());
+  return students_().filter(s => s.subjects.indexOf(subject) >= 0)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(s => Object.assign({name: s.name, email: s.email}, computeGrades_(labs,
+      assignments, subs.filter(x => norm_(x.email) === s.email), held,
+      attendance.filter(r => norm_(r[3]) === s.email).length, today)));
+}
+
+function getGradebook(subject) {
+  requireTeacher_();
+  return {rows: gradebook_(String(subject || '').trim()), weights: WEIGHTS_, passing: PASSING_};
+}
+
 function exportGrades(subject) {
   requireTeacher_();
   subject = String(subject || '').trim();
-  const labs = LABS_.filter(l => l.subject === subject);
-  const students = students_().filter(s => s.subjects.indexOf(subject) >= 0)
-    .sort((a, b) => a.name.localeCompare(b.name));
-  if (!students.length) throw new Error('No students enrolled in ' + subject + '.');
-  const subs = subSummaries_();
-  const header = ['Full Name', 'PHINMA Email'].concat(labs.map(l => l.tag + ' · ' + l.title)).concat(['Average']);
-  const table = students.map(s => {
-    const grades = labs.map(l => {
-      const x = subs.find(y => norm_(y.email) === s.email && y.labId === l.id && y.status === 'graded');
-      return x ? x.grade : '';
-    });
-    const done = grades.filter(g => g !== '');
-    const avg = done.length ? Math.round(done.reduce((a, b) => a + b, 0) / done.length * 100) / 100 : '';
-    return [s.name, s.email].concat(grades).concat([avg]).map(guard_);
-  });
+  const rows = gradebook_(subject);
+  if (!rows.length) throw new Error('No students enrolled in ' + subject + '.');
+  const keys = ['start', 'practice', 'reflection', 'quiz', 'project'];
+  const header = ['Full Name', 'PHINMA Email'].concat(keys.map(k => COMPONENTS_[k] + ' (' + WEIGHTS_[k] + '%)'))
+    .concat(['Effortful Learning (55%)', 'Mastery (45%)', 'Final grade', 'Status']);
+  const table = rows.map(r => [r.name, r.email].concat(keys.map(k => r.components[k] == null ? '' : r.components[k]))
+    .concat([r.effortful, r.mastery, r.final].map(v => v == null ? '' : v))
+    .concat([r.status === 'on-track' ? 'On track' : r.status === 'at-risk' ? 'At risk' : 'No grades yet']).map(guard_));
   const book = book_();
   const name = ('Grades ' + subject).replace(/[\[\]*?:\/\\]/g, '-').slice(0, 90);
   const sheet = book.getSheetByName(name) || book.insertSheet(name);
@@ -569,5 +671,141 @@ function exportGrades(subject) {
   sheet.getRange(1, 1, 1, header.length).setValues([header]).setFontWeight('bold');
   sheet.getRange(2, 1, table.length, header.length).setValues(table);
   sheet.setFrozenRows(1);
-  return {name, url: book.getUrl() + '#gid=' + sheet.getSheetId(), header, rows: table};
+  return {name, url: book.getUrl() + '#gid=' + sheet.getSheetId()};
+}
+
+/** Teacher: open/close every activity in a module at once. */
+function setModuleOpen(subject, moduleNo, open, due) {
+  requireTeacher_();
+  const labs = LABS_.filter(l => l.subject === subject && l.module === Number(moduleNo));
+  if (!labs.length) throw new Error('This module has no activities yet.');
+  let result = [];
+  labs.forEach(l => { result = setAssignment(l.id, open, due); });
+  return result;
+}
+
+// ---------- Class sessions & Start of Class check-in ----------
+
+function sessionsFrom_(rows) {
+  return rows.map(r => ({id: String(r[0]), subject: String(r[1]), code: String(r[2]),
+    openedAt: iso_(r[3]), closesAt: iso_(r[4])}));
+}
+
+function activeSession_(sessions, subject, now) {
+  return sessions.filter(x => x.subject === subject && new Date(x.closesAt).getTime() > now)
+    .sort((a, b) => b.openedAt.localeCompare(a.openedAt))[0] || null;
+}
+
+function pendingCheckins_(user, sessions, attendance) {
+  const now = Date.now();
+  return user.subjects.map(subject => activeSession_(sessions, subject, now)).filter(Boolean)
+    .filter(x => !attendance.some(r => String(r[1]) === x.id))
+    .map(x => ({subject: x.subject, closesAt: x.closesAt}));
+}
+
+function startSession(subject, minutes) {
+  const teacher = requireTeacher_();
+  subject = String(subject || '').trim();
+  if (!COURSES_[subject]) throw new Error('Unknown subject.');
+  minutes = Math.max(5, Math.min(180, Number(minutes) || 15));
+  const now = new Date();
+  const code = String(Math.floor(1000 + Math.random() * 9000));
+  const id = subject.replace(/\s+/g, '') + '-' + Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyyMMdd-HHmm');
+  sheet_('sessions').appendRow([id, subject, "'" + code, now, new Date(now.getTime() + minutes * 60000), teacher.email]);
+  return {id, subject, code, openedAt: now.toISOString(), closesAt: new Date(now.getTime() + minutes * 60000).toISOString()};
+}
+
+function closeSession(subject) {
+  requireTeacher_();
+  const sheet = sheet_('sessions');
+  const last = sheet.getLastRow();
+  if (last < 2) return null;
+  const values = sheet.getRange(2, 1, last - 1, 5).getValues();
+  const now = new Date();
+  values.forEach((r, i) => {
+    if (String(r[1]) === subject && isDate_(r[4]) && r[4] > now) sheet.getRange(i + 2, 5).setValue(now);
+  });
+  return null;
+}
+
+function checkIn(code) {
+  const user = requireStudent_();
+  code = String(code || '').trim();
+  const cache = CacheService.getScriptCache();
+  const tries = Number(cache.get('tries:' + user.email) || 0);
+  if (tries >= 6) throw new Error('Too many wrong codes. Ask your instructor.');
+  const sessions = sessionsFrom_(rows_('sessions'));
+  const now = Date.now();
+  const match = user.subjects.map(s => activeSession_(sessions, s, now)).filter(Boolean).find(x => x.code === code);
+  if (!match) {
+    cache.put('tries:' + user.email, String(tries + 1), 600);
+    throw new Error('That code is not right, or check-in has closed.');
+  }
+  const key = user.email + '|' + match.id;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = sheet_('attendance');
+    const last = sheet.getLastRow();
+    const exists = last > 1 && sheet.getRange(2, 1, last - 1, 1).createTextFinder(key).matchEntireCell(true).findNext();
+    if (!exists) sheet.appendRow([key, match.id, match.subject, user.email, new Date()]);
+  } finally {
+    lock.releaseLock();
+  }
+  return {subject: match.subject};
+}
+
+// ---------- Live presence ----------
+
+/** Students call this every ~40 s while the lab is open. Stored in the script cache, not the sheet. */
+function ping(state) {
+  const user = currentUser_();
+  if (user.role !== 'student') return {checkin: []};
+  state = state || {};
+  const labId = LABS_.some(l => l.id === state.labId) ? state.labId : '';
+  const record = {at: Date.now(), labId,
+    editedAt: Number(state.editedAgo) >= 0 ? Date.now() - Number(state.editedAgo) : 0,
+    score: Number.isFinite(Number(state.score)) ? Number(state.score) : null,
+    since: Number(state.openedAgo) >= 0 ? Date.now() - Number(state.openedAgo) : Date.now()};
+  CacheService.getScriptCache().put('p:' + user.email, JSON.stringify(record), 1800);
+  const sessions = sessionsFrom_(rows_('sessions'));
+  const attendance = rows_('attendance').filter(r => norm_(r[3]) === user.email);
+  return {checkin: pendingCheckins_(user, sessions, attendance)};
+}
+
+function presenceState_(record, now) {
+  if (!record || now - record.at > 120000) return 'offline';
+  return record.editedAt && now - record.editedAt < 120000 ? 'working' : 'idle';
+}
+
+function getLive(subject) {
+  requireTeacher_();
+  subject = String(subject || '').trim();
+  const students = students_().filter(s => s.subjects.indexOf(subject) >= 0);
+  const cached = CacheService.getScriptCache().getAll(students.map(s => 'p:' + s.email));
+  const now = Date.now();
+  const sessions = sessionsFrom_(rows_('sessions'));
+  const session = activeSession_(sessions, subject, now);
+  const attendance = session ? rows_('attendance').filter(r => String(r[1]) === session.id) : [];
+  const subjectLabs = LABS_.filter(l => l.subject === subject).map(l => l.id);
+  const subs = subSummaries_().filter(x => subjectLabs.indexOf(x.labId) >= 0);
+  const people = students.map(s => {
+    const rec = cached['p:' + s.email] ? JSON.parse(cached['p:' + s.email]) : null;
+    const lab = rec && rec.labId ? LABS_.find(l => l.id === rec.labId) : null;
+    return {email: s.email, name: s.name, state: presenceState_(rec, now),
+      lastSeen: rec ? new Date(rec.at).toISOString() : '', labId: lab ? lab.id : '',
+      activity: lab ? lab.tag + ' · ' + lab.subtitle : '', score: rec ? rec.score : null,
+      minutes: rec && lab ? Math.round((now - rec.since) / 60000) : null,
+      checkedIn: attendance.some(r => norm_(r[3]) === s.email)};
+  });
+  const queue = subs.filter(x => x.status === 'submitted')
+    .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)).slice(0, 25)
+    .map(x => {
+      const st = students.find(s => s.email === norm_(x.email));
+      const lab = labById_(x.labId);
+      return {email: norm_(x.email), name: st ? st.name : x.email, labId: x.labId,
+        activity: lab.tag + ' · ' + lab.subtitle, submittedAt: x.submittedAt, auto: x.auto};
+    });
+  return {now: new Date(now).toISOString(), people, queue,
+    session: session ? Object.assign(session, {checkedIn: attendance.length}) : null};
 }

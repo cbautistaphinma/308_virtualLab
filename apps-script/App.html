@@ -1,6 +1,6 @@
 <script>
 'use strict';
-// ---------- helpers ----------
+// ================= helpers =================
 const $ = s => document.querySelector(s);
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
@@ -18,7 +18,8 @@ const api = (name, ...args) => new Promise((ok, fail) =>
   google.script.run.withSuccessHandler(ok).withFailureHandler(fail)[name](...args));
 const errMsg = e => (e && e.message) || String(e);
 let boot = BOOT;
-let leaving = null; // async flush for the current view
+let leaving = null;   // async flush for the current view
+let timers = [];      // intervals owned by the current view
 
 function toast(msg, bad) {
   const t = $('#toast');
@@ -28,13 +29,19 @@ function toast(msg, bad) {
   toast.timer = setTimeout(() => { t.className = ''; }, 4500);
 }
 async function go(render) {
+  timers.forEach(clearInterval); timers = [];
+  document.body.classList.remove('focus');
   if (leaving) { const flush = leaving; leaving = null; await flush(); }
+  presence.lab(null);
   render();
 }
-function view(...nodes) { $('#app').replaceChildren(...nodes); window.scrollTo(0, 0); }
-const rich = text => String(text || '').split('`').map((part, i) => i % 2 ? h('code', {}, part) : part);
-const STATUS = {none: 'Not started', draft: 'In progress', submitted: 'Submitted', returned: 'Returned for revision', graded: 'Graded'};
+function view(...nodes) { $('#app').replaceChildren(...nodes.flat(9).filter(n => n != null && n !== false)); window.scrollTo(0, 0); }
+/** `code` and **bold** inside plain text, never HTML. */
+const rich = text => String(text || '').split('`').map((part, i) => i % 2 ? h('code', {}, part)
+  : part.split('**').map((p, j) => j % 2 ? h('strong', {}, p) : p));
+const STATUS = {none: 'Not started', draft: 'In progress', submitted: 'Submitted', returned: 'Returned', graded: 'Graded'};
 const pill = (status, label) => h('span', {class: 'pill ' + status}, label || STATUS[status] || status);
+const fmtPct = v => v == null ? '—' : (Math.round(v * 10) / 10) + '%';
 function fmtDate(iso) {
   if (!iso) return '';
   const d = new Date(iso);
@@ -44,9 +51,16 @@ function fmtDue(key) {
   if (!key) return 'No due date';
   return 'Due ' + new Date(key + 'T00:00').toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric'});
 }
+function ago(iso) {
+  if (!iso) return 'never';
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : fmtDate(iso);
+}
 function select(options, value, onchange, label) {
-  return h('label', {}, label, h('select', {onchange: e => onchange(e.target.value)},
-    options.map(([v, text]) => h('option', {value: v, selected: v === value}, text))));
+  const sel = h('select', {onchange: e => onchange(e.target.value)},
+    options.map(o => o.group ? h('optgroup', {label: o.group}, o.items.map(([v, t]) => h('option', {value: v, selected: v === value}, t)))
+      : h('option', {value: o[0], selected: o[0] === value}, o[1])));
+  return label ? h('label', {}, label, sel) : sel;
 }
 function tabs(items, current, onpick) {
   return h('div', {class: 'tabs', role: 'tablist'}, items.map(([id, text]) =>
@@ -58,48 +72,97 @@ function download(name, text, type) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
+const compName = c => (boot.componentNames || {})[c] || c;
+const compBadge = c => h('span', {class: 'badge c-' + c}, compName(c));
 
-// ---------- preview + auto-checks ----------
-const CSP = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src https: data:; media-src https: data:; font-src https: data:">';
-function compose(lab, files) {
+// ================= sandboxed preview + auto-checks =================
+// Student code runs in sandbox="allow-scripts" iframes (opaque origin): it can never reach this page.
+// A hook script captures console output; a checker script runs the task checks and posts results back.
+const REACT_CDN = ['https://unpkg.com/react@18.3.1/umd/react.development.js',
+  'https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js',
+  'https://unpkg.com/@babel/standalone@7.24.7/babel.min.js'];
+const CSP = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\' \'unsafe-eval\' https://unpkg.com; style-src \'unsafe-inline\' https:; img-src https: data: blob:; media-src https: data:; font-src https: data:; connect-src https:">';
+const bus = new Map();
+window.addEventListener('message', e => {
+  const d = e.data;
+  if (!d || typeof d.__lab !== 'string') return;
+  const entry = bus.get(d.__lab);
+  if (entry && entry.win === e.source) entry.fn(d);
+});
+const nonce = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
+const safeJson = v => JSON.stringify(v).replace(/</g, '\\u003c');
+function hookScript(n) {
+  return '<script>(function(){var N=' + safeJson(n) + ';window.__labLogs=[];function send(m){m.__lab=N;try{parent.postMessage(m,"*")}catch(e){}}' +
+    '["log","info","warn","error"].forEach(function(k){var o=console[k];console[k]=function(){var t=[].map.call(arguments,function(a){try{return typeof a==="object"?JSON.stringify(a):String(a)}catch(e){return String(a)}}).join(" ");window.__labLogs.push(t);send({log:{level:k,text:t}});if(o)o.apply(console,arguments)}});' +
+    'window.addEventListener("error",function(e){var t=(e.message||"Error")+(e.lineno?" (line "+e.lineno+")":"");window.__labLogs.push(t);send({log:{level:"error",text:t}})});})();<\/script>';
+}
+function checkerScript(lab, n) {
+  const tasks = lab.tasks.map(t => t.checks);
+  return '<script>(function(){var N=' + safeJson(n) + ',T=' + safeJson(tasks) + ';' +
+    'function els(s){try{return [].slice.call(document.querySelectorAll(s))}catch(e){return []}}' +
+    'function re(m){return new RegExp(m,"i")}' +
+    'function chk(c){if(c.type==="count"){var n=els(c.sel).length;return n>=(c.min==null?1:c.min)&&n<=(c.max==null?1e9:c.max)}' +
+    'if(c.type==="text")return els(c.sel).some(function(e){return re(c.match).test(e.textContent)});' +
+    'if(c.type==="style")return els(c.sel).some(function(e){return re(c.match).test(getComputedStyle(e)[c.prop])});' +
+    'if(c.type==="console")return (window.__labLogs||[]).some(function(t){return re(c.match).test(t)});' +
+    'if(c.type==="click"){var b=els(c.sel)[0];if(!b)return false;b.click();return els(c.then.sel).some(function(e){return re(c.then.match).test(e.textContent)})}' +
+    'return null}' +
+    'function run(){var r=T.map(function(cs){return cs.map(function(c){try{return chk(c)}catch(e){return false}})});parent.postMessage({__lab:N,checks:r},"*")}' +
+    'function go(){setTimeout(run,' + (lab.react ? 1200 : 300) + ')}if(document.readyState==="complete")go();else window.addEventListener("load",go);})();<\/script>';
+}
+/** Source checks need the raw files, so they run here; DOM/style/console/click checks run in the frame. */
+function sourceCheck(c, files) {
+  return new RegExp(c.match, 'i').test(c.file === 'css' ? files.css || '' : c.file === 'js' ? files.js || '' : files.html || '');
+}
+function compose(lab, files, n, withChecks) {
   let html = files.html || '';
-  if (lab.files.includes('css')) {
-    const tag = '<style>' + (files.css || '').replace(/<\/style/gi, '<\\/style') + '</style>';
-    html = html.replace(/<link\b[^>]*href\s*=\s*["']?style\.css["']?[^>]*>/i, () => tag);
+  const fl = lab.files || ['html'];
+  if (fl.includes('css')) {
+    html = html.replace(/<link\b[^>]*href\s*=\s*["']?style\.css["']?[^>]*>/i,
+      () => '<style>' + (files.css || '').replace(/<\/style/gi, '<\\/style') + '</style>');
   }
+  if (fl.includes('js')) {
+    html = html.replace(/<script\b[^>]*src\s*=\s*["']?script\.js["']?[^>]*>\s*<\/script>/i,
+      () => '<script' + (lab.react ? ' type="text/babel" data-presets="react"' : '') + '>' +
+        (files.js || '').replace(/<\/script/gi, '<\\/script') + '<\/script>');
+  }
+  const head = CSP + hookScript(n) + (lab.react ? REACT_CDN.map(u => '<script src="' + u + '"><\/script>').join('') : '');
   const doctype = html.match(/^\s*<!doctype[^>]*>/i);
-  return doctype ? doctype[0] + CSP + html.slice(doctype[0].length) : CSP + html;
+  const body = doctype ? html.slice(doctype[0].length) : html;
+  return (doctype ? doctype[0] : '') + head + body + (withChecks ? checkerScript(lab, n) : '');
 }
-function previewFrame() {
-  // allow-same-origin (no allow-scripts) lets the lab read the rendered DOM; student scripts never run.
-  return h('iframe', {class: 'preview', sandbox: 'allow-same-origin', title: 'Live preview'});
+/** Shows the page in `frame`; console lines go to onLog. */
+function showPreview(frame, lab, files, onLog) {
+  const n = nonce();
+  if (frame._n) bus.delete(frame._n);
+  frame._n = n;
+  bus.set(n, {win: frame.contentWindow, fn: d => { if (d.log && onLog) onLog(d.log); }});
+  frame.srcdoc = compose(lab, files, n, false);
 }
-let renderSeq = 0;
-function render(frame, lab, files) {
-  const seq = ++renderSeq;
+/** Runs the task checks in a hidden frame. Resolves {results, score}. */
+function runChecks(frame, lab, files) {
   return new Promise(ok => {
-    frame.onload = () => ok(seq === renderSeq ? frame.contentDocument : null);
-    frame.srcdoc = compose(lab, files);
+    const n = nonce();
+    if (frame._n) bus.delete(frame._n);
+    frame._n = n;
+    const done = raw => {
+      bus.delete(n); clearTimeout(timer);
+      const results = lab.tasks.map((t, i) => t.checks.every((c, j) =>
+        c.type === 'source' ? sourceCheck(c, files) : Boolean(raw && raw[i] && raw[i][j])));
+      ok({results, score: Math.round(results.filter(Boolean).length / lab.tasks.length * 100)});
+    };
+    const timer = setTimeout(() => done(null), 6000);
+    bus.set(n, {win: frame.contentWindow, fn: d => { if (d.checks) done(d.checks); }});
+    frame.srcdoc = compose(lab, files, n, true);
   });
 }
-function check(c, files, doc) {
-  const re = c.match != null ? new RegExp(c.match, 'i') : null;
-  if (c.type === 'source') return re.test(c.file === 'css' ? files.css || '' : files.html || '');
-  const els = [...doc.querySelectorAll(c.sel)];
-  if (c.type === 'count') return els.length >= (c.min ?? 1) && els.length <= (c.max ?? Infinity);
-  if (c.type === 'text') return els.some(e => re.test(e.textContent));
-  if (c.type === 'style') return els.some(e => re.test(doc.defaultView.getComputedStyle(e)[c.prop]));
-  return false;
-}
-function evaluate(lab, files, doc) {
-  const results = lab.tasks.map(t => t.checks.every(c => { try { return check(c, files, doc); } catch (e) { return false; } }));
-  return {results, score: Math.round(results.filter(Boolean).length / lab.tasks.length * 100)};
-}
+const sandboxFrame = (cls, title) => h('iframe', {class: cls, sandbox: 'allow-scripts allow-modals', title});
+
 function checklist(lab) {
   const meter = h('i', {style: 'width:0'});
   const label = h('strong', {}, '0 of ' + lab.tasks.length + ' tasks');
   const items = lab.tasks.map((t, i) => h('li', {}, h('span', {class: 'tick', 'aria-hidden': 'true'}), h('div', {}, rich((i + 1) + '. ' + t.text))));
-  const el = h('div', {}, h('div', {class: 'row spread'}, label, h('span', {class: 'muted'}, 'Auto-checked')),
+  const el = h('div', {}, h('div', {class: 'row spread'}, label, h('span', {class: 'muted small'}, 'Auto-checked')),
     h('div', {class: 'meter'}, meter), h('ol', {class: 'tasks'}, items));
   return {el, update({results, score}) {
     items.forEach((li, i) => {
@@ -111,53 +174,263 @@ function checklist(lab) {
     label.textContent = results.filter(Boolean).length + ' of ' + lab.tasks.length + ' tasks · ' + score + '%';
   }};
 }
-function lessonPanel(lab) {
-  return h('div', {}, h('h3', {}, 'Objectives'), h('ul', {}, lab.objectives.map(o => h('li', {}, rich(o)))),
-    lab.lesson.map(s => h('section', {}, h('h3', {}, s.h), h('p', {}, rich(s.p)), s.code ? h('pre', {}, s.code) : null)));
+// ================= animated lesson diagrams =================
+// Step-by-step: plays once when scrolled into view; Back / Next / Replay / Expand. No motion if the
+// student's device asks for reduced motion.
+const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const DIAGRAMS = {
+  'request-flow': {
+    title: 'The request journey',
+    build() {
+      const nodes = [['browser', 'Browser', 'your laptop or phone'], ['dns', 'DNS resolver', 'finds the IP'], ['server', 'Web server', 'api.github.com']];
+      return h('div', {class: 'dg-flow'},
+        h('div', {class: 'dg-nodes'}, nodes.map(([k, t, s]) => h('div', {class: 'dg-node', 'data-k': k}, icon(k), h('strong', {}, t), h('span', {}, s)))),
+        h('div', {class: 'dg-track'}, h('span', {class: 'dg-lock'}, icon('lock'), 'encrypted'), h('span', {class: 'dg-packet'})));
+    },
+    steps: [
+      {text: 'You type `https://api.github.com/users/octocat` and press Enter.', on: ['browser']},
+      {text: 'The browser asks **DNS**: what is the IP address of `api.github.com`?', on: ['browser', 'dns'], packet: [0, 1, 'api.github.com ?']},
+      {text: 'DNS answers with the server\'s **IP address**.', on: ['dns', 'browser'], packet: [1, 0, 'IP address']},
+      {text: 'The browser connects to port `443` and runs the **TLS handshake**. From now on everything is encrypted.', on: ['browser', 'server'], packet: [0, 2, 'TLS handshake'], lock: true},
+      {text: 'Over the encrypted connection it sends the **request**.', on: ['browser', 'server'], packet: [0, 2, 'GET /users/octocat'], lock: true},
+      {text: 'The server sends the **response**: status code, headers and body.', on: ['server', 'browser'], packet: [2, 0, '200 OK + JSON'], lock: true},
+      {text: 'The browser shows the result, then requests every CSS, JavaScript and image file it needs.', on: ['browser'], lock: true},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-node').forEach(n => n.classList.toggle('on', st.on.includes(n.dataset.k)));
+      stage.classList.toggle('secure', !!st.lock);
+      const p = stage.querySelector('.dg-packet');
+      if (!st.packet) { p.classList.remove('show'); return; }
+      const pos = i => (i * 2 + 1) / 6 * 100;
+      const [from, to, label] = st.packet;
+      p.textContent = label;
+      p.classList.toggle('back', to < from);
+      const at = n => { p.style.left = pos(n) + '%'; p.style.transform = 'translateX(-' + pos(n) + '%)'; };
+      p.style.transition = 'none'; at(from); p.classList.add('show');
+      void p.offsetWidth;
+      p.style.transition = ''; at(to);
+    },
+  },
+  'url-anatomy': {
+    title: 'Parts of a URL',
+    build() {
+      const parts = [['scheme', 'https'], ['', '://'], ['host', 'api.github.com'], ['port', ':443'], ['path', '/users/octocat/repos'], ['query', '?per_page=5'], ['frag', '#top']];
+      return h('div', {class: 'dg-url'}, h('div', {class: 'dg-url-line'}, parts.map(([k, t]) => h('span', {'data-k': k}, t))), h('div', {class: 'dg-url-tag'}));
+    },
+    steps: [
+      {text: 'A URL tells the browser **how**, **where** and **what** to request.', k: '*'},
+      {text: '**Scheme**: the protocol. `https` means HTTP inside TLS.', k: 'scheme', tag: 'scheme'},
+      {text: '**Host**: the server name. DNS turns it into an IP address.', k: 'host', tag: 'host'},
+      {text: '**Port**: `443` is the default for HTTPS, so browsers usually hide it.', k: 'port', tag: 'port'},
+      {text: '**Path**: which resource on the server you want.', k: 'path', tag: 'path'},
+      {text: '**Query string**: extra options, as `name=value` pairs.', k: 'query', tag: 'query'},
+      {text: '**Fragment**: a spot inside the page. It stays in the browser and is **never sent** to the server.', k: 'frag', tag: 'fragment · not sent'},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-url-line span').forEach(s => {
+        s.classList.toggle('on', st.k === '*' ? !!s.dataset.k : s.dataset.k === st.k);
+        s.classList.toggle('dim', st.k !== '*' && s.dataset.k !== st.k);
+      });
+      const tag = stage.querySelector('.dg-url-tag');
+      tag.textContent = st.tag || '';
+      tag.classList.toggle('show', !!st.tag);
+      tag.classList.toggle('warn', st.k === 'frag');
+    },
+  },
+  'tls-handshake': {
+    title: 'TLS 1.3 handshake',
+    build() {
+      const msgs = [['c', 'ClientHello', 'ciphers I support + my key share'], ['s', 'ServerHello', 'chosen cipher + server key share'],
+        ['s', 'Certificate', 'signed by a trusted CA'], ['s', 'Finished', 'handshake checksum'], ['c', 'Finished', 'handshake checksum'],
+        ['both', 'Encrypted HTTP', 'POST /login · 200 OK …']];
+      return h('div', {class: 'dg-tls'},
+        h('div', {class: 'dg-tls-head'}, h('span', {}, icon('browser'), 'Browser'), h('span', {}, 'Server', icon('server'))),
+        msgs.map(([dir, t, s]) => h('div', {class: 'dg-msg ' + dir}, h('div', {class: 'dg-arrow'}), h('div', {class: 'dg-msg-text'}, h('strong', {}, t), h('span', {}, s)))));
+    },
+    steps: [
+      {text: 'The browser has connected to port `443`. Before any HTTP, both sides must agree on secret keys.', n: 0},
+      {text: '**ClientHello**: the browser lists the ciphers it supports and sends its key share.', n: 1},
+      {text: '**ServerHello**: the server picks a cipher and sends its own key share.', n: 2},
+      {text: 'The server sends its **certificate**. The browser checks: signed by a trusted CA, matches the domain, not expired.', n: 3},
+      {text: 'Both sides compute the same session keys from the two key shares. The server confirms with **Finished**.', n: 4},
+      {text: 'The browser confirms too. TLS 1.3 needs only **one round trip**.', n: 5},
+      {text: 'Now normal HTTP flows, but **encrypted**: someone on the same Wi-Fi sees only scrambled bytes.', n: 6},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-msg').forEach((m, i) => { m.classList.toggle('show', i < st.n); m.classList.toggle('cur', i === st.n - 1); });
+    },
+  },
+  'http-versions': {
+    title: 'HTTP/1.1 vs HTTP/2 vs HTTP/3',
+    build() {
+      return h('div', {class: 'dg-ver'}, ['h1', 'h2', 'h3'].map(k => h('div', {class: 'dg-lane', 'data-k': k},
+        h('strong', {}, {h1: 'HTTP/1.1', h2: 'HTTP/2', h3: 'HTTP/3'}[k]),
+        h('div', {class: 'dg-bars'}, [0, 1, 2, 3].map(i => h('span', {}, ['page', 'style.css', 'app.js', 'logo.png'][i]))))),
+      h('div', {class: 'dg-legend'}, h('span', {class: 'stall'}), 'waiting because a packet was lost'));
+    },
+    steps: [
+      {text: '**HTTP/1.1**: one request at a time per connection. Each file waits for the one before it.', show: ['h1'], bars: {h1: [[0, 23], [25, 23], [50, 23], [75, 23]]}},
+      {text: '**HTTP/2**: many requests share one connection at the same time (multiplexing). Much faster.', show: ['h1', 'h2'], bars: {h2: [[0, 44], [2, 46], [4, 42], [6, 45]]}},
+      {text: 'But HTTP/2 runs on TCP: if **one packet is lost**, every request on the connection waits.', show: ['h1', 'h2'], bars: {h2: [[0, 66, 1], [2, 68, 1], [4, 64, 1], [6, 67, 1]]}},
+      {text: '**HTTP/3** runs on QUIC (UDP): a lost packet only delays **its own** request. Better on mobile data.', show: ['h1', 'h2', 'h3'], bars: {h3: [[0, 44], [2, 68, 1], [4, 42], [6, 45]]}},
+      {text: 'Your code does not change: methods, headers and status codes mean the same in all three.', show: ['h1', 'h2', 'h3']},
+    ],
+    apply(stage, st) {
+      const bars = Object.assign({}, ...this.steps.slice(0, this.steps.indexOf(st) + 1).map(s => s.bars || {}));
+      stage.querySelectorAll('.dg-lane').forEach(l => {
+        const k = l.dataset.k, on = st.show.includes(k);
+        l.classList.toggle('show', on);
+        l.querySelectorAll('.dg-bars span').forEach((b, i) => {
+          const v = on && bars[k] ? bars[k][i] : [0, 0];
+          b.style.left = v[0] + '%'; b.style.width = v[1] + '%'; b.classList.toggle('stall', !!v[2]);
+        });
+      });
+    },
+  },
+  'status-classes': {
+    title: 'Status code classes in the clinic API',
+    build() {
+      const rows = [['1', '1xx', 'Informational', 'Rare in apps: "keep going"'], ['2', '2xx', 'Success', '201 Created: appointment booked'],
+        ['3', '3xx', 'Redirection', '301: http:// sent to https://'], ['4', '4xx', 'Client error', '409 Conflict: the 9:30 slot is taken'],
+        ['5', '5xx', 'Server error', '503: server under maintenance']];
+      return h('div', {class: 'dg-codes'}, rows.map(([k, c, n, e]) => h('div', {class: 'dg-code c' + k, 'data-k': k}, h('b', {}, c), h('strong', {}, n), h('span', {}, e))));
+    },
+    steps: [
+      {text: 'The **first digit** of a status code tells the app what kind of answer it got.', k: '*'},
+      {text: '`1xx` informational: the server is still working. You will rarely handle these.', k: '1'},
+      {text: '`2xx` success: it worked. `200` read OK, `201` something was created.', k: '2'},
+      {text: '`3xx` redirection: look somewhere else. Used to move every `http://` visitor to `https://`.', k: '3'},
+      {text: '`4xx` client error: the **request** was wrong (not logged in, not allowed, not found, slot taken).', k: '4'},
+      {text: '`5xx` server error: the **server** failed. Not the user\'s fault: log it and fix it.', k: '5'},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-code').forEach(r => { r.classList.toggle('on', st.k === '*' || r.dataset.k === st.k); r.classList.toggle('dim', st.k !== '*' && r.dataset.k !== st.k); });
+    },
+  },
+};
+function diagram(name, big) {
+  const d = DIAGRAMS[name];
+  if (!d) return null;
+  const stage = d.build();
+  const cap = h('p', {class: 'dg-cap', 'aria-live': 'polite'});
+  const count = h('span', {class: 'dg-count'});
+  let i = 0, timer = null, played = false, touched = false;
+  const prev = h('button', {type: 'button', class: 'ghost sm', 'aria-label': 'Previous step'}, '‹');
+  const next = h('button', {type: 'button', class: 'ghost sm', 'aria-label': 'Next step'}, '›');
+  const show = n => {
+    i = Math.max(0, Math.min(d.steps.length - 1, n));
+    d.apply(stage, d.steps[i]);
+    cap.replaceChildren(...rich(d.steps[i].text).flat(9));
+    count.textContent = 'Step ' + (i + 1) + ' of ' + d.steps.length;
+    prev.disabled = i === 0; next.disabled = i === d.steps.length - 1;
+  };
+  const stop = () => { clearInterval(timer); timer = null; };
+  const play = () => {
+    stop(); show(0);
+    if (reduceMotion()) return;
+    timer = setInterval(() => { if (!el.isConnected || i >= d.steps.length - 1) { stop(); return; } show(i + 1); }, 3200);
+  };
+  prev.onclick = () => { touched = true; stop(); show(i - 1); };
+  next.onclick = () => { touched = true; stop(); show(i + 1); };
+  const el = h('figure', {class: 'dg' + (big ? ' big' : '')},
+    big ? null : h('div', {class: 'dg-head'}, h('strong', {}, d.title), h('button', {type: 'button', class: 'ghost sm', title: 'Open larger', onclick: () => { stop(); openDialog(d.title, diagram(name, true)); }}, 'Expand')),
+    stage, cap,
+    h('div', {class: 'dg-ctl'}, prev, count, next, h('button', {type: 'button', class: 'ghost sm', onclick: play}, '↻ Replay')));
+  show(0);
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver(es => {
+      if (!played && es.some(e => e.isIntersecting)) { played = true; io.disconnect(); setTimeout(() => { if (!touched) play(); }, 400); }
+    }, {threshold: 0.4});
+    io.observe(el);
+  }
+  return el;
 }
-function filesView(lab, files, opts) {
-  // editor pane + preview pane; returns {el, frame, onChange}
-  const names = {html: 'index.html', css: 'style.css'};
-  let current = lab.files[0];
+function openDialog(title, body, wide) {
+  const dlg = h('dialog', {class: 'dlg' + (wide ? ' wide' : '')},
+    h('div', {class: 'row spread dlg-head'}, h('strong', {}, title), h('button', {type: 'button', class: 'ghost sm', onclick: () => dlg.close()}, 'Close')), body);
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+  document.body.append(dlg);
+  dlg.showModal();
+}
+const videoFrame = src => h('div', {class: 'vid'}, /\.mp4($|[?#])/.test(src)
+  ? h('video', {src, controls: true, preload: 'metadata', playsinline: true, title: 'Demonstration video'})
+  : h('iframe', {src, allow: 'autoplay; fullscreen', allowfullscreen: true, title: 'Demonstration video'}));
+function lessonPanel(lab, video) {
+  return h('div', {class: 'lesson'},
+    video ? h('section', {class: 'lesson-video'}, h('h3', {}, 'Demonstration video'), videoFrame(video),
+      h('p', {class: 'small muted'}, 'Narrated, with on-screen steps. Turn on sound, or follow the captions.')) : null,
+    lab.objectives && lab.objectives.length ? [h('h3', {}, 'Objectives'), h('ul', {}, lab.objectives.map(o => h('li', {}, rich(o))))] : null,
+    (lab.lesson || []).map(s => h('section', {}, h('h3', {}, s.h), h('p', {}, rich(s.p)),
+      s.visual ? diagram(s.visual) : null, s.code ? h('pre', {}, s.code) : null)));
+}
+const FILE_NAMES = {html: 'index.html', css: 'style.css', js: 'script.js'};
+function workspace(lab, files, opts) {
+  let current = (lab.files || ['html'])[0];
   const area = h('textarea', {class: 'code', spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'Code editor',
-    readonly: !opts.editable, value: files[current]});
+    readonly: !opts.editable, value: files[current] || ''});
   const bar = h('div', {class: 'bar', role: 'tablist'});
-  const drawBar = () => bar.replaceChildren(...lab.files.map(f => h('button', {type: 'button', role: 'tab',
-    'aria-selected': String(f === current), onclick: () => { current = f; area.value = files[f]; drawBar(); }}, names[f])));
+  const drawBar = () => bar.replaceChildren(...(lab.files || ['html']).map(f => h('button', {type: 'button', role: 'tab',
+    'aria-selected': String(f === current), onclick: () => { current = f; area.value = files[f] || ''; area.scrollTop = 0; lines(); drawBar(); }}, FILE_NAMES[f])));
   drawBar();
-  area.oninput = () => { files[current] = area.value; opts.onChange && opts.onChange(); };
+  const gutter = h('div', {class: 'gutter', 'aria-hidden': 'true'});
+  const lines = () => {
+    const n = area.value.split('\n').length;
+    if (gutter._n !== n) { gutter._n = n; gutter.textContent = Array.from({length: n}, (_, i) => i + 1).join('\n'); }
+    gutter.scrollTop = area.scrollTop;
+  };
+  lines();
+  area.onscroll = () => { gutter.scrollTop = area.scrollTop; };
+  area.oninput = () => { files[current] = area.value; lines(); opts.onChange && opts.onChange(); };
   area.onkeydown = e => {
     if (e.key !== 'Tab' || e.shiftKey || !opts.editable) return;
     e.preventDefault();
     area.setRangeText('  ', area.selectionStart, area.selectionEnd, 'end');
     area.oninput();
   };
-  const frame = previewFrame();
-  const el = h('div', {class: 'work'}, h('div', {class: 'pane'}, bar, area),
-    h('div', {class: 'pane'}, h('div', {class: 'bar'}, 'Preview'), frame));
-  return {el, frame};
+  const frame = sandboxFrame('preview', 'Live preview');
+  const checker = sandboxFrame('checker', 'Checker');
+  const logs = h('ol', {class: 'logs'});
+  const logCount = h('span', {}, '0');
+  const consoleBox = h('details', {class: 'console'}, h('summary', {}, 'Console (', logCount, ')'), logs);
+  const onLog = log => {
+    logs.append(h('li', {class: 'lvl-' + log.level}, log.text));
+    logCount.textContent = logs.children.length;
+    if (log.level === 'error') consoleBox.open = true;
+  };
+  const refreshPreview = () => { logs.replaceChildren(); logCount.textContent = '0'; showPreview(frame, lab, files, onLog); };
+  const el = h('div', {class: 'work'},
+    h('div', {class: 'pane'}, bar, h('div', {class: 'editor'}, gutter, area)),
+    h('div', {class: 'pane'}, h('div', {class: 'bar'}, h('span', {class: 'bar-title'}, 'Preview'),
+      h('button', {type: 'button', title: 'Reload preview', onclick: refreshPreview}, '↻ Run')), frame, consoleBox),
+    checker);
+  return {el, check: () => runChecks(checker, lab, files), refreshPreview};
 }
 
-// ---------- form labs (quiz / written) ----------
+// ================= quiz / written / link forms =================
 function formView(lab, answers, opts) {
-  // opts: {editable, marks, keys, onChange}
   const letter = i => String.fromCharCode(97 + i);
   const counter = h('strong', {});
   const count = () => { counter.textContent = answers.filter(a => a != null && a !== '').length + ' of ' + lab.items.length + ' answered'; };
   const items = lab.items.map((item, i) => {
     const mark = opts.marks ? opts.marks[i] : null;
     const key = opts.keys ? opts.keys[i + 1] : '';
-    const head = h('p', {}, h('strong', {}, (i + 1) + '. '), item.q,
+    const head = h('p', {class: 'q'}, h('strong', {}, (i + 1) + '. '), rich(item.q),
       mark === true ? [' ', pill('graded', '✓ Correct')] : mark === false ? [' ', pill('returned', '✗ Wrong')] : null);
     let body;
+    const changed = () => { count(); opts.onChange && opts.onChange(); };
     if (item.kind === 'choice') {
       body = h('div', {class: 'choices'}, item.choices.map((c, j) => h('label', {class: 'choice' + (key === letter(j) ? ' key' : '')},
         h('input', {type: 'radio', name: 'q' + i, value: j, checked: answers[i] === j, disabled: !opts.editable,
-          onchange: () => { answers[i] = j; count(); opts.onChange && opts.onChange(); }}),
-        h('span', {}, letter(j) + '. ' + c), key === letter(j) ? h('em', {class: 'muted'}, ' (key)') : null)));
+          onchange: () => { answers[i] = j; changed(); }}),
+        h('span', {}, letter(j) + '. ', rich(c)), key === letter(j) ? h('em', {class: 'muted'}, ' (key)') : null)));
+    } else if (item.kind === 'url') {
+      body = h('div', {class: 'row nowrap'}, h('input', {type: 'url', placeholder: 'https://…', readonly: !opts.editable, value: answers[i] || '',
+        oninput: e => { answers[i] = e.target.value.trim(); changed(); }}),
+        !opts.editable && /^https:\/\//.test(answers[i] || '') ? h('a', {class: 'btn ghost', href: answers[i], target: '_blank', rel: 'noopener noreferrer'}, 'Open') : null);
     } else {
       body = h('textarea', {rows: item.lines || 3, maxlength: 4000, readonly: !opts.editable, value: answers[i] || '',
-        oninput: e => { answers[i] = e.target.value; count(); opts.onChange && opts.onChange(); }});
+        oninput: e => { answers[i] = e.target.value; changed(); }});
     }
     return [item.part ? h('h2', {class: 'part'}, item.part) : null, h('div', {class: 'item'}, head, body)];
   });
@@ -165,33 +438,178 @@ function formView(lab, answers, opts) {
   return {el: h('div', {class: 'panel form'}, items), counter};
 }
 
-// ---------- student ----------
-let subject = null;
-function studentHome() {
-  const {user, labs} = boot;
-  try { subject = subject || localStorage.getItem('lab:subject:' + user.email); } catch (e) { /* ignore */ }
-  if (!user.subjects.includes(subject)) subject = user.subjects[0];
-  const mine = labs.filter(l => l.subject === subject);
-  const cards = mine.map(l => {
-    const status = l.sub ? l.sub.status : 'none';
-    const open = l.assignment && l.assignment.open;
-    return h('article', {class: 'card'},
-      h('span', {class: 'kicker'}, l.tag + ' · ' + l.title),
-      h('h2', {}, l.subtitle),
-      h('div', {class: 'row'}, pill(status), open ? h('span', {class: 'muted'}, fmtDue(l.assignment.due)) : pill('closed', 'Closed'),
-        l.late ? pill('late', 'Late') : null),
-      status === 'graded' ? h('p', {}, 'Grade: ', h('strong', {}, l.sub.grade)) : null,
-      h('div', {class: 'row'}, h('button', {type: 'button', onclick: () => go(() => studentLab(l.id))},
-        status === 'none' ? (l.type === 'form' ? 'Start' : 'Start lab') : (status === 'draft' || status === 'returned') && open ? 'Continue' : 'View')));
+// ================= live presence (students) =================
+const presence = (() => {
+  let labId = null, openedAt = Date.now(), editedAt = 0, score = null, timer = null;
+  async function beat() {
+    if (document.visibilityState === 'hidden') return;
+    try {
+      const res = await api('ping', {labId, editedAgo: editedAt ? Date.now() - editedAt : -1, score,
+        openedAgo: Date.now() - openedAt});
+      const before = JSON.stringify(boot.checkin || []);
+      boot.checkin = res.checkin || [];
+      if (before !== JSON.stringify(boot.checkin)) drawCheckin();
+    } catch (e) { /* offline: try again next beat */ }
+  }
+  return {
+    start() { if (!timer && boot.user && boot.user.role === 'student') { timer = setInterval(beat, 40000); beat(); } },
+    lab(id) {
+      if (id === labId) return;
+      labId = id; openedAt = Date.now(); editedAt = 0; score = null;
+      if (timer) beat();
+    },
+    edit() { editedAt = Date.now(); },
+    score(s) { score = s; },
+  };
+})();
+
+// ================= shell / navigation =================
+const ICONS = {
+  logo: '<path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>',
+  course: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+  grades: '<path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
+  live: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  subs: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  book: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
+  mods: '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>',
+  roster: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  browser: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 9h20"/><path d="M6 6.5h.01M9 6.5h.01"/>',
+  dns: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20a15 15 0 0 1 0-20"/>',
+  server: '<rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01M6 17h.01"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+};
+function icon(name) {
+  const s = document.createElement('span');
+  s.className = 'ico';
+  s.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>';
+  return s;
+}
+const initials = name => String(name || '?').replace(/,.*$/, m => ' ' + m.slice(1)).trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const S = {subject: '', page: ''};
+function drawShell() {
+  const u = boot.user;
+  const subjects = u.role === 'teacher' ? boot.subjects.map(s => s.name) : u.subjects;
+  if (!subjects.includes(S.subject)) {
+    try { S.subject = localStorage.getItem('lab:subject:' + u.email) || ''; } catch (e) { /* ignore */ }
+    if (!subjects.includes(S.subject)) S.subject = subjects[0] || '';
+  }
+  const items = u.role === 'teacher'
+    ? [['live', 'Live class'], ['subs', 'Submissions'], ['book', 'Gradebook'], ['mods', 'Modules'], ['roster', 'Class list']]
+    : [['course', 'My course'], ['grades', 'My grades']];
+  if (!items.some(i => i[0] === S.page)) S.page = items[0][0];
+  $('#nav').replaceChildren(
+    h('div', {class: 'brand'}, h('span', {class: 'logo'}, icon('logo')), h('span', {class: 'brand-text'}, h('b', {}, 'CITE Virtual Lab'), h('span', {}, u.role === 'teacher' ? 'Instructor' : 'Student'))),
+    subjects.length > 1 ? h('div', {class: 'subj'}, select(subjects.map(s => [s, s]), S.subject, v => {
+      S.subject = v;
+      try { localStorage.setItem('lab:subject:' + u.email, v); } catch (e) { /* ignore */ }
+      route(S.page);
+    })) : h('div', {class: 'subj one'}, S.subject),
+    h('nav', {}, h('span', {class: 'navlabel'}, u.role === 'teacher' ? 'Teach' : 'Learn'), items.map(([id, text]) => h('button', {type: 'button', class: 'navlink' + (id === S.page ? ' on' : ''),
+      'aria-current': id === S.page ? 'page' : null, title: text, onclick: () => route(id)}, icon(id), h('span', {}, text)))),
+    h('div', {class: 'me'}, h('span', {class: 'avatar'}, initials(u.name)), h('span', {class: 'me-text'}, h('strong', {}, u.name), h('span', {}, u.email))));
+}
+function route(page) {
+  S.page = page;
+  drawShell();
+  go(({live: teacherLive, subs: teacherSubs, book: teacherBook, mods: teacherModules, roster: teacherRoster,
+    course: studentCourse, grades: studentGrades})[page]);
+}
+const course = () => (boot.courses || []).find(c => c.subject === S.subject) || {modules: [], title: S.subject};
+
+// ================= student =================
+function drawCheckin() {
+  const box = $('#checkin');
+  if (!box) return;
+  const open = (boot.checkin || []).filter(c => c.subject === S.subject);
+  if (!open.length) { box.replaceChildren(); return; }
+  const code = h('input', {inputmode: 'numeric', maxlength: 4, placeholder: '0000', class: 'codeinput', 'aria-label': 'Check-in code'});
+  const btn = h('button', {type: 'button'}, 'Check in');
+  btn.onclick = async () => {
+    btn.disabled = true;
+    try {
+      await api('checkIn', code.value);
+      toast('Checked in. Welcome to class!');
+      boot.checkin = boot.checkin.filter(c => c.subject !== S.subject);
+      studentRefresh();
+    } catch (e) { toast(errMsg(e), true); btn.disabled = false; }
+  };
+  box.replaceChildren(h('div', {class: 'checkin'}, h('div', {}, h('strong', {}, 'Class has started.'),
+    h('span', {}, ' Enter the 4-digit code your instructor shows (closes ' + fmtDate(open[0].closesAt) + ').')),
+  h('div', {class: 'row nowrap'}, code, btn)));
+}
+function gradeCard(g) {
+  const p = boot.passing;
+  const keys = ['start', 'practice', 'reflection', 'quiz', 'project'];
+  const bar = (label, v) => h('div', {class: 'gbar'},
+    h('div', {class: 'row spread'}, h('span', {class: 'small muted'}, label), h('span', {class: 'small strong' + (v != null && v < p ? ' low' : '')}, fmtPct(v))),
+    h('div', {class: 'meter'}, h('i', {style: 'width:' + (v || 0) + '%'}), h('b', {style: 'left:' + p + '%', title: 'Passing ' + p + '%'})));
+  const st = g.status === 'on-track' ? pill('graded', 'On track') : g.status === 'at-risk' ? pill('returned', 'At risk') : pill('none', 'No grades yet');
+  return h('section', {class: 'card gradecard'},
+    h('div', {class: 'gc-main'}, h('span', {class: 'small muted'}, 'Current grade'),
+      h('div', {class: 'row'}, h('span', {class: 'big'}, fmtPct(g.final)), st),
+      h('p', {class: 'small muted'}, 'Pass with ' + p + '% overall and ' + p + '% in Mastery.')),
+    h('div', {class: 'gc-bars'}, bar('Effortful Learning · 55%', g.effortful), bar('Mastery · 45%', g.mastery)),
+    h('dl', {class: 'comps'}, keys.map(k => {
+      const v = (g.components || {})[k];
+      return h('div', {}, h('dt', {}, compName(k), h('span', {class: 'w'}, boot.weights[k] + '%')),
+        h('dd', {class: v != null && v < p ? 'low' : ''}, k === 'start' && g.held ? g.attended + ' / ' + g.held : fmtPct(v)));
+    })));
+}
+function myLabs() { return boot.labs.filter(l => l.subject === S.subject); }
+function actRow(l) {
+  const status = l.sub ? l.sub.status : 'none';
+  const open = l.assignment && l.assignment.open;
+  const parts = l.subtitle.split(/\s*·\s*/);
+  return h('button', {type: 'button', class: 'act', onclick: () => go(() => studentLab(l.id))},
+    h('span', {class: 'act-comp c-' + l.component}, parts[1] ? parts[0] : compName(l.component)), h('span', {class: 'act-name'}, parts[1] || parts[0]),
+    h('span', {class: 'act-status'}, pill(status), l.late ? [' ', pill('late', 'Late')] : null),
+    h('span', {class: 'act-end'}, status === 'graded' ? l.sub.grade : open ? fmtDue(l.assignment.due).replace('No due date', '') : 'closed'));
+}
+function studentCourse() {
+  const c = course();
+  const labs = myLabs();
+  const resume = labs.filter(l => l.sub && (l.sub.status === 'draft' || l.sub.status === 'returned') && l.assignment && l.assignment.open)[0];
+  const toc = c.modules.map(m => {
+    const mine = labs.filter(l => l.module === m.n);
+    const done = mine.filter(l => l.sub && (l.sub.status === 'submitted' || l.sub.status === 'graded')).length;
+    return h('li', {class: 'toc-mod' + (mine.length ? '' : ' locked')},
+      h('button', {type: 'button', class: 'toc-row', onclick: () => go(() => studentModule(m.n))},
+        h('span', {class: 'toc-n'}, String(m.n).padStart(2, '0')), h('span', {class: 'toc-title'}, m.title), h('span', {class: 'leader'}),
+        h('span', {class: 'toc-meta'}, mine.length ? [h('span', {class: 'meter thin'}, h('i', {style: 'width:' + Math.round(done / mine.length * 100) + '%'})), done + ' / ' + mine.length + ' done'] : pill('none', 'Not open yet'))),
+      mine.length ? h('ol', {class: 'toc-acts'}, mine.map(l => h('li', {}, actRow(l)))) : null);
   });
-  view(h('h1', {}, 'Hi, ' + (user.name.split(',')[1] || user.name).trim().split(' ')[0]),
-    user.subjects.length > 1 ? tabs(user.subjects.map(s => [s, s]), subject, s => {
-      subject = s;
-      try { localStorage.setItem('lab:subject:' + user.email, s); } catch (e) { /* ignore */ }
-      studentHome();
-    }) : h('p', {class: 'muted'}, subject),
-    cards.length ? h('div', {class: 'grid'}, cards)
-      : h('div', {class: 'notice'}, 'Nothing is open in ' + subject + ' yet. Check back after your instructor opens a lab.'));
+  view(h('div', {id: 'checkin'}),
+    h('header', {class: 'pagehead'}, h('span', {class: 'kicker'}, S.subject), h('h1', {}, c.title)),
+    gradeCard((boot.grades || {})[S.subject] || {components: {}}),
+    resume ? h('p', {class: 'resume'}, h('span', {class: 'small muted'}, 'Continue where you left off:'),
+      h('button', {type: 'button', class: 'link', onclick: () => go(() => studentLab(resume.id))}, resume.subtitle + ' →')) : null,
+    h('h2', {class: 'section'}, 'Modules'),
+    h('ol', {class: 'toc'}, toc));
+  drawCheckin();
+}
+function studentModule(n) {
+  const m = course().modules.find(x => x.n === n);
+  const labs = myLabs().filter(l => l.module === n);
+  view(h('div', {class: 'row'}, h('button', {type: 'button', class: 'ghost', onclick: () => go(studentCourse)}, '← All modules')),
+    h('header', {class: 'pagehead'}, h('span', {class: 'kicker'}, S.subject + ' · Module ' + n), h('h1', {}, m.title)),
+    h('section', {class: 'card objectives'}, h('h3', {}, 'By the end of this module you can'), h('ol', {}, m.objectives.map(o => h('li', {}, o)))),
+    h('h2', {class: 'section'}, 'Activities'),
+    labs.length ? h('div', {class: 'acts'}, labs.map(actRow))
+      : h('div', {class: 'notice'}, 'No activities are open in this module yet.'));
+}
+function studentGrades() {
+  const g = (boot.grades || {})[S.subject] || {components: {}};
+  view(h('header', {class: 'pagehead'}, h('span', {class: 'kicker'}, S.subject), h('h1', {}, 'My grades')),
+    gradeCard(g),
+    h('div', {class: 'tablewrap'}, h('table', {}, h('thead', {}, h('tr', {}, ['Module', 'Activity', 'Status', 'Grade'].map(t => h('th', {class: t === 'Grade' ? 'num' : null}, t)))),
+      h('tbody', {}, myLabs().map(l => h('tr', {}, h('td', {}, l.module), h('td', {}, l.subtitle),
+        h('td', {}, pill(l.sub ? l.sub.status : 'none'), l.late ? [' ', pill('late', 'Late')] : null),
+        h('td', {class: 'num'}, l.sub && l.sub.status === 'graded' ? l.sub.grade : '—')))))));
+}
+async function studentRefresh() {
+  try { boot = await api('getBootstrap'); } catch (e) { toast(errMsg(e), true); }
+  route(S.page === 'grades' ? 'grades' : 'course');
 }
 
 async function studentLab(labId, teacherPreview) {
@@ -201,12 +619,14 @@ async function studentLab(labId, teacherPreview) {
   const {lab, sub, assignment, video, preview, marks} = data;
   const editable = data.editable;
   const isForm = lab.type === 'form';
+  if (!preview) presence.lab(lab.id);
   const storeKey = 'lab:' + boot.user.email + ':' + lab.id;
-  const files = {html: sub ? sub.html || '' : (lab.starter && lab.starter.html) || '', css: sub ? sub.css || '' : (lab.starter && lab.starter.css) || ''};
-  const answers = isForm ? lab.items.map((it, i) => sub && sub.answers && sub.answers[i] != null ? sub.answers[i] : (it.kind === 'choice' ? null : '')) : null;
+  const st0 = lab.starter || {};
+  const files = {html: sub ? sub.html || '' : st0.html || '', css: sub ? sub.css || '' : st0.css || '', js: sub ? sub.js || '' : st0.js || ''};
+  const answers = isForm ? lab.items.map((it, i) => sub && Array.isArray(sub.answers) && sub.answers[i] != null ? sub.answers[i] : (it.kind === 'choice' ? null : '')) : null;
   let reflection = sub ? sub.reflection || '' : '';
   let dirty = false, score = 0, saveTimer = null, chain = Promise.resolve(), restored = false;
-  const status = h('span', {class: 'muted', 'aria-live': 'polite'}, sub && sub.savedAt ? 'Saved ' + fmtDate(sub.savedAt) : '');
+  const status = h('span', {class: 'muted small', 'aria-live': 'polite'}, sub && sub.savedAt ? 'Saved ' + fmtDate(sub.savedAt) : '');
   const snapshot = () => JSON.stringify({files, answers, reflection});
   if (editable && !preview) {
     try {
@@ -220,9 +640,18 @@ async function studentLab(labId, teacherPreview) {
   }
   const payload = () => isForm ? {answers, reflection} : {...files, reflection, auto: score};
 
+  let list = null, work = null, form = null, previewTimer = null;
+  async function refresh() {
+    work.refreshPreview();
+    const result = await work.check();
+    score = result.score;
+    presence.score(score);
+    list.update(result);
+  }
   function changed() {
-    if (!isForm) { clearTimeout(changed.preview); changed.preview = setTimeout(refresh, 350); }
+    if (!isForm) { clearTimeout(previewTimer); previewTimer = setTimeout(refresh, 450); }
     if (preview || !editable) return;
+    presence.edit();
     dirty = true;
     try { localStorage.setItem(storeKey, JSON.stringify({snap: snapshot(), t: Date.now()})); } catch (e) { /* ignore */ }
     status.textContent = 'Unsaved changes';
@@ -246,17 +675,8 @@ async function studentLab(labId, teacherPreview) {
   leaving = () => { document.onvisibilitychange = null; return save(); };
   document.onvisibilitychange = () => { if (document.visibilityState === 'hidden') save(); };
 
-  // main work area
-  let list = null, work = null, form = null;
-  async function refresh() {
-    const doc = await render(work.frame, lab, files);
-    if (!doc) return;
-    const result = evaluate(lab, files, doc);
-    score = result.score;
-    list.update(result);
-  }
-  if (isForm) form = formView(lab, answers, {editable: editable && !preview || preview, marks, onChange: changed});
-  else { list = checklist(lab); work = filesView(lab, files, {editable, onChange: changed}); }
+  if (isForm) form = formView(lab, answers, {editable: editable || preview, marks, onChange: changed});
+  else { list = checklist(lab); work = workspace(lab, files, {editable, onChange: changed}); }
 
   const submitBtn = h('button', {type: 'button', disabled: !editable || preview}, 'Submit to instructor');
   let armed = false;
@@ -296,17 +716,15 @@ async function studentLab(labId, teacherPreview) {
       : st === 'graded' ? 'Graded. Your work is read-only.' : 'Closed. Your work is read-only.'));
   }
 
-  // side panel
   let sideTab = isForm ? 'lesson' : 'tasks';
   const sideTabs = h('div', {}), sideBody = h('div', {}), cache = {};
   const panels = {
     tasks: () => h('div', {}, list.el, lab.tryIt ? h('div', {class: 'notice'}, h('strong', {}, 'Try it: '), rich(lab.tryIt)) : null),
-    lesson: () => h('div', {}, isForm ? h('div', {class: 'notice'}, form.counter) : null, lessonPanel(lab)),
-    video: () => h('iframe', {class: 'video', src: video, allow: 'fullscreen', allowfullscreen: true, title: 'Lesson video'}),
+    lesson: () => h('div', {}, isForm ? h('div', {class: 'notice'}, form.counter) : null, lessonPanel(lab, video)),
   };
-  const sideItems = (isForm ? [['lesson', 'Instructions']] : [['tasks', 'Tasks'], ['lesson', 'Lesson']]).concat(video ? [['video', 'Video']] : []);
+  const sideItems = isForm ? [['lesson', 'Instructions']] : [['tasks', 'Tasks'], ['lesson', 'Lesson']];
   const drawSide = () => {
-    sideTabs.replaceChildren(tabs(sideItems, sideTab, id => { sideTab = id; drawSide(); }));
+    sideTabs.replaceChildren(sideItems.length > 1 ? tabs(sideItems, sideTab, id => { sideTab = id; drawSide(); }) : '');
     sideBody.replaceChildren(cache[sideTab] || (cache[sideTab] = panels[sideTab]()));
   };
   drawSide();
@@ -314,14 +732,27 @@ async function studentLab(labId, teacherPreview) {
   const reflect = lab.reflection ? h('label', {}, 'Reflection: ' + lab.reflection,
     h('textarea', {rows: 3, maxlength: 2000, readonly: !editable || preview, value: reflection,
       oninput: e => { reflection = e.target.value; changed(); }})) : null;
+  let wide = false;
+  const sideWord = isForm ? 'lesson' : 'tasks';
+  try { wide = localStorage.getItem('lab:wide') === '1'; } catch (e) { /* ignore */ }
+  const layout = h('div', {class: 'lab' + (wide ? ' wide' : '')});
+  const sideBtn = h('button', {type: 'button', class: 'ghost', 'aria-pressed': String(wide)}, wide ? 'Show ' + sideWord : 'Hide ' + sideWord);
+  sideBtn.onclick = () => {
+    wide = !wide;
+    layout.classList.toggle('wide', wide);
+    sideBtn.textContent = wide ? 'Show ' + sideWord : 'Hide ' + sideWord;
+    sideBtn.setAttribute('aria-pressed', String(wide));
+    try { localStorage.setItem('lab:wide', wide ? '1' : '0'); } catch (e) { /* ignore */ }
+  };
+  document.body.classList.add('focus');
   view(
-    h('div', {class: 'row'}, h('button', {type: 'button', class: 'ghost',
-      onclick: () => go(teacherPreview ? () => teacherHome('labs') : studentHomeFresh)}, '← ' + (teacherPreview ? 'Teacher view' : 'My labs'))),
-    h('p', {class: 'kicker', style: 'margin-top:14px'}, lab.subject + ' · ' + lab.tag + ' · ' + lab.title),
-    h('h1', {}, lab.subtitle),
-    h('div', {class: 'row'}, pill(st), assignment ? h('span', {class: 'muted'}, assignment.open ? fmtDue(assignment.due) : 'Closed') : null),
+    h('div', {class: 'row spread'}, h('div', {class: 'row'}, h('button', {type: 'button', class: 'ghost',
+      onclick: () => go(teacherPreview ? teacherModules : () => studentModule(lab.module))}, '← ' + (teacherPreview ? 'Modules' : 'Module ' + lab.module)), sideBtn,
+      video ? h('button', {type: 'button', class: 'demo-btn', onclick: () => openDialog('Demonstration · ' + lab.subtitle, videoFrame(video), true)}, icon('play'), 'Watch demo') : null),
+    h('span', {class: 'row'}, compBadge(lab.component), pill(st), assignment ? h('span', {class: 'muted small'}, assignment.open ? fmtDue(assignment.due) : 'Closed') : null)),
+    h('header', {class: 'pagehead tight'}, h('span', {class: 'kicker'}, lab.subject + ' · Module ' + lab.module + ' · ' + lab.title), h('h1', {}, lab.subtitle)),
     notices,
-    h('div', {class: 'lab'},
+    (layout.append(
       h('aside', {class: 'panel side'}, sideTabs, sideBody),
       h('section', {}, isForm ? form.el : work.el,
         h('div', {class: 'panel'}, reflect,
@@ -329,147 +760,226 @@ async function studentLab(labId, teacherPreview) {
             h('div', {class: 'row'},
               isForm ? null : h('button', {type: 'button', class: 'ghost', onclick: () => {
                 download('index.html', files.html, 'text/html');
-                if (lab.files.includes('css')) download('style.css', files.css, 'text/css');
+                if ((lab.files || []).includes('css')) download('style.css', files.css, 'text/css');
+                if ((lab.files || []).includes('js')) download('script.js', files.js, 'text/javascript');
               }}, 'Download'),
               editable && !preview ? h('button', {type: 'button', class: 'ghost', onclick: () => { dirty = true; save(); }}, 'Save now') : null,
-              submitBtn))))));
+              submitBtn))))), layout));
   if (!isForm) refresh();
 }
-async function studentHomeFresh() {
-  try { boot = await api('getBootstrap'); } catch (e) { toast(errMsg(e), true); }
-  studentHome();
+
+// ================= teacher =================
+const T = {labId: ''};
+const subjectLabs = () => boot.labs.filter(l => l.subject === S.subject);
+function labOptions() {
+  return course().modules.map(m => ({group: 'Module ' + m.n + ' · ' + m.title,
+    items: subjectLabs().filter(l => l.module === m.n).map(l => [l.id, l.subtitle])})).filter(g => g.items.length);
 }
 
-// ---------- teacher ----------
-const T = {tab: 'subs', subject: '', labId: ''};
-const subjectLabs = () => boot.labs.filter(l => l.subject === T.subject);
-function teacherHome(tab) {
-  if (tab) T.tab = tab;
-  const {subjects} = boot;
-  if (!subjects.some(s => s.name === T.subject) && subjects.length) T.subject = subjects[0].name;
-  if (!subjectLabs().some(l => l.id === T.labId)) T.labId = (subjectLabs()[0] || {}).id || '';
-  const body = h('div', {});
-  view(h('div', {class: 'row spread'}, h('h1', {}, 'Teacher dashboard'),
-      h('div', {style: 'min-width:220px'}, select(subjects.map(s => [s.name, s.name + ' (' + s.count + ' students)']), T.subject,
-        v => { T.subject = v; teacherHome(); }, 'Subject'))),
-    tabs([['subs', 'Submissions'], ['labs', 'Labs & schedule'], ['roster', 'Class list'], ['grades', 'Grades']], T.tab,
-      id => teacherHome(id)),
-    body);
-  ({subs: teacherSubs, labs: teacherLabs, roster: teacherRoster, grades: teacherGrades})[T.tab](body);
+async function teacherLive() {
+  const sessionBox = h('div', {});
+  const stats = h('div', {class: 'stats'});
+  const people = h('div', {class: 'people'});
+  const queue = h('div', {});
+  const stamp = h('span', {class: 'muted small'});
+  view(h('header', {class: 'pagehead row spread'}, h('div', {}, h('span', {class: 'kicker'}, S.subject), h('h1', {}, 'Live class')), stamp),
+    sessionBox, stats,
+    h('div', {class: 'live'}, h('section', {}, h('h2', {class: 'section'}, 'Students'), people),
+      h('section', {}, h('h2', {class: 'section'}, 'To grade'), queue)));
+  const dot = s => h('span', {class: 'dot ' + s, title: s});
+  async function load() {
+    let d;
+    try { d = await api('getLive', S.subject); } catch (e) { stamp.textContent = 'Could not refresh: ' + errMsg(e); return; }
+    stamp.textContent = 'Updated ' + new Date().toLocaleTimeString() + ' · refreshes every 15 s';
+    if (d.session) {
+      const left = Math.max(0, Math.round((new Date(d.session.closesAt) - Date.now()) / 60000));
+      sessionBox.replaceChildren(h('section', {class: 'panel session'},
+        h('div', {}, h('span', {class: 'kicker'}, 'Check-in code'), h('div', {class: 'bigcode'}, d.session.code)),
+        h('div', {}, h('div', {class: 'big'}, d.session.checkedIn + ' / ' + d.people.length), h('span', {class: 'muted'}, 'checked in · closes in ' + left + ' min')),
+        h('button', {type: 'button', class: 'warn', onclick: async () => { try { await api('closeSession', S.subject); load(); } catch (e) { toast(errMsg(e), true); } }}, 'Close check-in')));
+    } else if (!sessionBox.querySelector('.idle')) {
+      const mins = select([['10', '10 minutes'], ['15', '15 minutes'], ['30', '30 minutes'], ['60', '60 minutes']], '15', () => {});
+      sessionBox.replaceChildren(h('section', {class: 'panel session idle'},
+        h('div', {}, h('strong', {}, 'Start of Class (5%)'), h('p', {class: 'muted small'}, 'Open check-in to show a 4-digit code. Students enter it on their course page.')),
+        h('div', {class: 'row nowrap'}, mins, h('button', {type: 'button', onclick: async () => {
+          try { await api('startSession', S.subject, mins.value); load(); } catch (e) { toast(errMsg(e), true); }
+        }}, 'Start class check-in'))));
+    }
+    const n = s => d.people.filter(p => p.state === s).length;
+    stats.replaceChildren(...[['working', 'Working now', n('working')], ['idle', 'Online, idle', n('idle')],
+      ['offline', 'Offline', n('offline')], ['queue', 'Waiting for grade', d.queue.length]]
+      .map(([k, label, v]) => h('div', {class: 'stat s-' + k}, h('span', {}, label), h('strong', {}, v))));
+    const order = {working: 0, idle: 1, offline: 2};
+    people.replaceChildren(...d.people.sort((a, b) => order[a.state] - order[b.state] || a.name.localeCompare(b.name)).map(p =>
+      h('button', {type: 'button', class: 'person ' + p.state, disabled: !p.labId, title: p.labId ? 'Open their work' : '',
+        onclick: () => { T.labId = p.labId; teacherReview(p.email, [{email: p.email, name: p.name}], () => route('live')); }},
+      h('span', {class: 'row nowrap'}, dot(p.state), h('strong', {}, p.name), d.session && p.checkedIn ? h('span', {class: 'ok', title: 'Checked in'}, '✓') : null),
+      h('span', {class: 'small'}, p.activity || (p.state === 'offline' ? 'Last seen ' + ago(p.lastSeen) : 'On course page')),
+      p.score != null && p.labId ? h('span', {class: 'meter thin'}, h('i', {style: 'width:' + p.score + '%'})) : null,
+      p.minutes != null && p.state !== 'offline' ? h('span', {class: 'muted small'}, p.minutes + ' min in activity' + (p.score != null ? ' · ' + p.score + '% checks' : '')) : null)));
+    queue.replaceChildren(d.queue.length ? h('div', {class: 'queue'}, d.queue.map(q => h('div', {class: 'qitem'},
+      h('div', {}, h('strong', {}, q.name), h('span', {class: 'small'}, q.activity), h('span', {class: 'muted small'}, ago(q.submittedAt) + (q.auto != null ? ' · auto ' + q.auto + '%' : ''))),
+      h('button', {type: 'button', onclick: () => {
+        T.labId = q.labId;
+        teacherReview(q.email, d.queue.filter(x => x.labId === q.labId), () => route('live'));
+      }}, 'Grade')))) : h('p', {class: 'muted'}, 'Nothing waiting. New submissions appear here.'));
+  }
+  await load();
+  timers.push(setInterval(load, 15000));
 }
-const labOpts = () => subjectLabs().map(l => [l.id, l.tag + ' · ' + l.subtitle]);
 
-async function teacherSubs(body) {
-  if (!T.labId) { body.append(h('div', {class: 'notice'}, 'No labs for ' + T.subject + ' yet.')); return; }
+async function teacherSubs() {
+  const opts = labOptions();
+  if (!opts.length) { view(h('h1', {}, 'Submissions'), h('div', {class: 'notice'}, 'No activities for ' + S.subject + ' yet.')); return; }
+  if (!subjectLabs().some(l => l.id === T.labId)) T.labId = opts[0].items[0][0];
   const out = h('div', {}, h('p', {class: 'muted'}, 'Loading…'));
-  body.append(h('div', {class: 'panel filters'},
-    select(labOpts(), T.labId, v => { T.labId = v; teacherHome(); }, 'Lab'),
-    h('div', {}, h('button', {type: 'button', class: 'ghost', onclick: () => teacherHome()}, 'Refresh'))), out);
+  view(h('header', {class: 'pagehead'}, h('span', {class: 'kicker'}, S.subject), h('h1', {}, 'Submissions')),
+    h('div', {class: 'panel filters'}, select(opts, T.labId, v => { T.labId = v; go(teacherSubs); }, 'Activity'),
+      h('div', {}, h('button', {type: 'button', class: 'ghost', onclick: () => go(teacherSubs)}, 'Refresh'))), out);
   let data;
   try { data = await api('teacherOverview', T.labId); } catch (e) { out.replaceChildren(h('div', {class: 'notice bad'}, errMsg(e))); return; }
   const {students, assignment} = data;
   const count = s => students.filter(x => x.status === s).length;
   const withWork = students.filter(s => s.status !== 'none');
   out.replaceChildren(
-    h('div', {class: 'grid'},
-      [['Submitted', count('submitted')], ['Graded', count('graded')], ['In progress', count('draft') + count('returned')], ['Not started', count('none')]]
-        .map(([k, v]) => h('div', {class: 'card'}, h('span', {class: 'kicker'}, k), h('span', {class: 'stat'}, v)))),
-    h('p', {style: 'margin-top:12px'}, assignment ? (assignment.open ? 'Open · ' + fmtDue(assignment.due) : 'Closed') : 'Not opened yet (see Labs & schedule).'),
+    h('div', {class: 'stats'}, [['Submitted', count('submitted')], ['Graded', count('graded')], ['In progress', count('draft') + count('returned')], ['Not started', count('none')]]
+      .map(([k, v]) => h('div', {class: 'stat'}, h('span', {}, k), h('strong', {}, v)))),
+    h('p', {}, assignment ? (assignment.open ? 'Open · ' + fmtDue(assignment.due) : 'Closed') : 'Not opened yet (see Modules).'),
     h('div', {class: 'tablewrap'}, h('table', {},
-      h('thead', {}, h('tr', {}, ['Student', 'Email', 'Status', 'Auto', 'Submitted', 'Grade', ''].map(t => h('th', {}, t)))),
+      h('thead', {}, h('tr', {}, ['Student', 'Status', 'Auto', 'Submitted', 'Grade', ''].map(t => h('th', {}, t)))),
       h('tbody', {}, students.map(s => h('tr', {},
-        h('td', {}, s.name), h('td', {class: 'muted'}, s.email),
+        h('td', {}, h('strong', {}, s.name), h('br'), h('span', {class: 'muted small'}, s.email)),
         h('td', {}, pill(s.status), s.late ? [' ', pill('late', 'Late')] : null),
         h('td', {}, s.auto == null ? '' : s.auto + '%'), h('td', {}, fmtDate(s.submittedAt)),
         h('td', {}, s.grade == null ? '' : s.grade),
-        h('td', {}, s.status === 'none' ? '' : h('button', {type: 'button', onclick: () => teacherReview(s.email, withWork)},
+        h('td', {}, s.status === 'none' ? '' : h('button', {type: 'button', onclick: () => teacherReview(s.email, withWork, () => go(teacherSubs))},
           s.status === 'submitted' ? 'Grade' : 'Open'))))))));
 }
 
-async function teacherReview(email, queue) {
-  view(h('p', {class: 'muted'}, 'Loading submission…'));
+async function teacherReview(email, queue, back) {
+  timers.forEach(clearInterval); timers = [];
+  view(h('p', {class: 'muted'}, 'Loading work…'));
   let data;
-  try { data = await api('getSubmission', email, T.labId); } catch (e) { toast(errMsg(e), true); teacherHome(); return; }
+  try { data = await api('getSubmission', email, T.labId); } catch (e) { toast(errMsg(e), true); back(); return; }
   const {lab, sub, keys, score} = data;
   const isForm = lab.type === 'form';
   const student = queue.find(s => s.email === email) || {name: email};
-  const files = {html: sub.html || '', css: sub.css || ''};
+  const files = {html: sub.html || '', css: sub.css || '', js: sub.js || ''};
   const list = isForm ? null : checklist(lab);
-  const work = isForm ? null : filesView(lab, files, {editable: false});
-  const form = isForm ? formView(lab, lab.items.map((it, i) => sub.answers[i] != null ? sub.answers[i] : ''), {editable: false, marks: score.marks, keys}) : null;
+  const work = isForm ? null : workspace(lab, files, {editable: false});
+  const form = isForm ? formView(lab, lab.items.map((it, i) => Array.isArray(sub.answers) && sub.answers[i] != null ? sub.answers[i] : ''), {editable: false, marks: score.marks, keys}) : null;
   const grade = h('input', {type: 'number', min: 0, max: 100, step: 'any', value: sub.grade ?? (score && score.auto !== '' ? score.auto : sub.auto) ?? ''});
   const feedback = h('textarea', {rows: 5, maxlength: 2000, value: sub.feedback || ''});
   const i = queue.findIndex(s => s.email === email);
-  const nav = d => queue[i + d] ? h('button', {type: 'button', class: 'ghost', onclick: () => teacherReview(queue[i + d].email, queue)}, d < 0 ? '← Previous' : 'Next →') : null;
+  const nav = d => queue[i + d] ? h('button', {type: 'button', class: 'ghost', onclick: () => teacherReview(queue[i + d].email, queue, back)}, d < 0 ? '← Previous' : 'Next →') : null;
   async function act(action) {
     try {
       await api('gradeSubmission', email, T.labId, {action, grade: grade.value, feedback: feedback.value});
       toast(action === 'return' ? 'Returned to ' + student.name + '.' : 'Saved grade for ' + student.name + '.');
       const next = queue[i + 1];
-      next ? teacherReview(next.email, queue) : teacherHome('subs');
+      next ? teacherReview(next.email, queue, back) : back();
     } catch (e) { toast(errMsg(e), true); }
   }
-  const textCount = isForm ? lab.items.filter(it => it.kind === 'text').length : 0;
+  const textCount = isForm ? lab.items.filter(it => it.kind !== 'choice').length : 0;
   const summary = isForm ? h('div', {},
-    h('p', {class: 'stat'}, score.total ? score.right + ' / ' + score.total : '—'),
-    h('p', {class: 'muted'}, score.total ? 'Choice items correct (' + score.auto + '%).' : 'No answer key yet: add one in the Answer Keys tab.'),
-    textCount ? h('p', {class: 'muted'}, textCount + ' written item(s) to check yourself; include them in the grade.') : null) : list.el;
-  view(h('div', {class: 'row spread'}, h('button', {type: 'button', class: 'ghost', onclick: () => teacherHome('subs')}, '← Submissions'),
-      h('div', {class: 'row'}, nav(-1), h('span', {class: 'muted'}, (i + 1) + ' / ' + queue.length), nav(1))),
-    h('p', {class: 'kicker', style: 'margin-top:14px'}, lab.subject + ' · ' + lab.tag + ' · ' + lab.subtitle),
-    h('h1', {}, student.name),
-    h('div', {class: 'row'}, pill(sub.status), student.late ? pill('late', 'Late') : null,
-      h('span', {class: 'muted'}, sub.submittedAt ? 'Submitted ' + fmtDate(sub.submittedAt) : 'Last saved ' + fmtDate(sub.savedAt))),
-    h('div', {class: 'review', style: 'margin-top:14px'},
+    h('p', {class: 'big'}, score.total ? score.right + ' / ' + score.total : '—'),
+    h('p', {class: 'muted small'}, score.total ? 'Choice items correct (' + score.auto + '%).' : 'No answer key yet: set it in Modules → Answer key.'),
+    textCount ? h('p', {class: 'muted small'}, textCount + ' written/link item(s) to check yourself.') : null) : list.el;
+  view(h('div', {class: 'row spread'}, h('button', {type: 'button', class: 'ghost', onclick: back}, '← Back'),
+      h('div', {class: 'row'}, nav(-1), h('span', {class: 'muted small'}, (i + 1) + ' / ' + queue.length), nav(1))),
+    h('header', {class: 'pagehead tight'}, h('span', {class: 'kicker'}, lab.subject + ' · Module ' + lab.module + ' · ' + lab.subtitle),
+      h('h1', {}, student.name)),
+    h('div', {class: 'row'}, compBadge(lab.component), pill(sub.status), student.late ? pill('late', 'Late') : null,
+      h('span', {class: 'muted small'}, sub.submittedAt ? 'Submitted ' + fmtDate(sub.submittedAt) : 'Last saved ' + fmtDate(sub.savedAt))),
+    (document.body.classList.add('focus'), h('div', {class: 'review'},
       h('section', {}, isForm ? form.el : work.el),
-      h('aside', {class: 'panel side', style: 'margin:0'},
+      h('aside', {class: 'panel side'},
         summary,
-        lab.reflection ? [h('h3', {style: 'margin-top:12px'}, 'Reflection'), h('p', {class: 'muted'}, lab.reflection),
+        lab.reflection ? [h('h3', {}, 'Reflection'), h('p', {class: 'muted small'}, lab.reflection),
           h('div', {class: 'notice'}, h('pre', {}, sub.reflection || '(none)'))] : null,
         h('label', {}, 'Grade (0–100)', grade),
         h('label', {}, 'Feedback to student', feedback),
         h('div', {class: 'row', style: 'margin-top:8px'},
           h('button', {type: 'button', onclick: () => act('grade')}, 'Save grade'),
-          h('button', {type: 'button', class: 'warn', onclick: () => act('return')}, 'Return for revision')))));
+          h('button', {type: 'button', class: 'warn', onclick: () => act('return')}, 'Return for revision'))))));
   if (!isForm) {
-    const doc = await render(work.frame, lab, files);
-    if (doc) {
-      const result = evaluate(lab, files, doc);
-      list.update(result);
-      if (sub.grade == null && grade.value === '') grade.value = result.score;
-    }
+    work.refreshPreview();
+    const result = await work.check();
+    list.update(result);
+    if (sub.grade == null && grade.value === '') grade.value = result.score;
   }
 }
 
-function teacherLabs(body) {
-  if (!subjectLabs().length) body.append(h('div', {class: 'notice'}, 'No labs for ' + T.subject + ' yet.'));
-  for (const lab of subjectLabs()) {
-    const a = boot.assignments.find(x => x.labId === lab.id) || {open: false, due: ''};
-    const open = h('input', {type: 'checkbox', checked: a.open, style: 'width:auto'});
-    const due = h('input', {type: 'date', value: a.due, 'aria-label': 'Due date', style: 'max-width:180px'});
-    const save = h('button', {type: 'button'}, 'Save');
-    save.onclick = async () => {
-      save.disabled = true;
-      try { boot.assignments = await api('setAssignment', lab.id, open.checked, due.value); toast(lab.tag + (open.checked ? ' is open.' : ' is closed.')); }
+async function teacherBook() {
+  const out = h('div', {}, h('p', {class: 'muted'}, 'Calculating…'));
+  const exportBtn = h('button', {type: 'button', class: 'ghost'}, 'Export to spreadsheet');
+  exportBtn.onclick = async () => {
+    exportBtn.disabled = true;
+    try { const res = await api('exportGrades', S.subject); toast('Saved to tab ' + res.name + '.'); }
+    catch (e) { toast(errMsg(e), true); }
+    exportBtn.disabled = false;
+  };
+  view(h('header', {class: 'pagehead row spread'}, h('div', {}, h('span', {class: 'kicker'}, S.subject), h('h1', {}, 'Gradebook')), exportBtn), out);
+  let d;
+  try { d = await api('getGradebook', S.subject); } catch (e) { out.replaceChildren(h('div', {class: 'notice bad'}, errMsg(e))); return; }
+  const keys = ['start', 'practice', 'reflection', 'quiz', 'project'];
+  const cell = v => h('td', {class: 'num' + (v != null && v < d.passing ? ' low' : '')}, fmtPct(v));
+  const risk = d.rows.filter(r => r.status === 'at-risk').length;
+  out.replaceChildren(
+    h('div', {class: 'stats'}, h('div', {class: 'stat'}, h('span', {}, 'Students'), h('strong', {}, d.rows.length)),
+      h('div', {class: 'stat s-idle'}, h('span', {}, 'At risk (below ' + d.passing + '%)'), h('strong', {}, risk)),
+      h('div', {class: 'stat s-working'}, h('span', {}, 'On track'), h('strong', {}, d.rows.filter(r => r.status === 'on-track').length))),
+    h('p', {class: 'muted small'}, 'Effortful Learning 55% (Start of Class 5, Let\'s Practice 35, Reflection 15) · Mastery 45% (Wrap-Up Quiz 15, Final Project 30). Pass = ' + d.passing + '% overall and ' + d.passing + '% Mastery. Missing work after the due date counts 0; components with nothing assigned yet are left out.'),
+    h('div', {class: 'tablewrap'}, h('table', {class: 'book'},
+      h('thead', {}, h('tr', {}, h('th', {}, 'Student'), keys.map(k => h('th', {class: 'num'}, compName(k), h('br'), h('span', {class: 'muted'}, d.weights[k] + '%'))),
+        h('th', {class: 'num'}, 'Effortful'), h('th', {class: 'num'}, 'Mastery'), h('th', {class: 'num'}, 'Final'), h('th', {}, 'Status'))),
+      h('tbody', {}, d.rows.map(r => h('tr', {}, h('td', {}, h('strong', {}, r.name)),
+        keys.map(k => k === 'start' && r.held ? h('td', {class: 'num' + (r.components.start < d.passing ? ' low' : '')}, r.attended + '/' + r.held) : cell(r.components[k])),
+        cell(r.effortful), cell(r.mastery), h('td', {class: 'num strong' + (r.final != null && r.final < d.passing ? ' low' : '')}, fmtPct(r.final)),
+        h('td', {}, r.status === 'on-track' ? pill('graded', 'On track') : r.status === 'at-risk' ? pill('returned', 'At risk') : pill('none', '—'))))))));
+}
+
+function teacherModules() {
+  const c = course();
+  const blocks = c.modules.map(m => {
+    const labs = subjectLabs().filter(l => l.module === m.n);
+    const due = h('input', {type: 'date', 'aria-label': 'Due date for module ' + m.n, style: 'max-width:170px'});
+    const bulk = open => async () => {
+      try { boot.assignments = await api('setModuleOpen', S.subject, m.n, open, due.value); toast('Module ' + m.n + (open ? ' opened.' : ' closed.')); go(teacherModules); }
       catch (e) { toast(errMsg(e), true); }
-      save.disabled = false;
     };
-    const video = h('input', {type: 'url', placeholder: 'Google Drive or YouTube link (optional)', value: boot.media[lab.id] || ''});
-    body.append(h('div', {class: 'panel'},
-      h('div', {class: 'row spread'}, h('div', {}, h('span', {class: 'kicker'}, lab.tag + ' · ' + lab.title + (lab.type === 'form' ? ' · Quiz/written' : ' · Code lab')),
-        h('h2', {}, lab.subtitle)),
-        h('button', {type: 'button', class: 'ghost', onclick: () => studentLab(lab.id, true)}, 'Preview as student')),
-      h('div', {class: 'row', style: 'margin-top:8px'}, h('label', {class: 'row', style: 'font-weight:600;margin:0'}, open, 'Open to students'),
-        h('span', {class: 'muted'}, 'Due'), due, save),
-      h('div', {class: 'row', style: 'margin-top:12px;flex-wrap:nowrap'}, video,
-        h('button', {type: 'button', class: 'ghost', onclick: async () => {
-          try { boot.media[lab.id] = await api('setLabVideo', lab.id, video.value); video.value = boot.media[lab.id]; toast('Video saved.'); }
-          catch (e) { toast(errMsg(e), true); }
-        }}, 'Save video')),
-      lab.type === 'form' ? keyEditor(lab) : null));
-  }
+    const anyOpen = labs.some(l => (boot.assignments.find(a => a.labId === l.id) || {}).open);
+    return h('details', {class: 'panel module' + (labs.length ? '' : ' empty'), open: anyOpen},
+      h('summary', {}, h('span', {class: 'mod-n'}, m.n), h('span', {class: 'mod-body'}, h('strong', {}, m.title),
+        h('span', {class: 'muted small'}, labs.length ? labs.length + (labs.length === 1 ? ' activity' : ' activities') + (anyOpen ? ' · open' : '') : 'No activities yet'))),
+      labs.length ? h('div', {class: 'row bulk'}, h('span', {class: 'muted small'}, 'Whole module:'), due,
+        h('button', {type: 'button', onclick: bulk(true)}, 'Open all'), h('button', {type: 'button', class: 'ghost', onclick: bulk(false)}, 'Close all')) : null,
+      labs.map(lab => activityAdmin(lab)));
+  });
+  view(h('header', {class: 'pagehead'}, h('span', {class: 'kicker'}, S.subject), h('h1', {}, 'Modules')), blocks);
 }
-
+function activityAdmin(lab) {
+  const a = boot.assignments.find(x => x.labId === lab.id) || {open: false, due: ''};
+  const open = h('input', {type: 'checkbox', checked: a.open, style: 'width:auto'});
+  const due = h('input', {type: 'date', value: a.due, 'aria-label': 'Due date', style: 'max-width:170px'});
+  const save = h('button', {type: 'button'}, 'Save');
+  save.onclick = async () => {
+    save.disabled = true;
+    try { boot.assignments = await api('setAssignment', lab.id, open.checked, due.value); toast(lab.subtitle + (open.checked ? ' is open.' : ' is closed.')); }
+    catch (e) { toast(errMsg(e), true); }
+    save.disabled = false;
+  };
+  const video = h('input', {type: 'url', placeholder: lab.video ? 'Uses the course demo video. Paste a Drive or YouTube link to replace it.' : 'Video link (Google Drive or YouTube, optional)', value: boot.media[lab.id] || ''});
+  return h('div', {class: 'admin'},
+    h('div', {class: 'row spread'}, h('span', {class: 'row'}, compBadge(lab.component), h('strong', {}, lab.subtitle)),
+      h('button', {type: 'button', class: 'ghost', onclick: () => go(() => studentLab(lab.id, true))}, 'Preview')),
+    h('div', {class: 'row'}, h('label', {class: 'row nowrap inline'}, open, 'Open to students'), h('span', {class: 'muted small'}, 'Due'), due, save),
+    h('div', {class: 'row nowrap'}, video, h('button', {type: 'button', class: 'ghost', onclick: async () => {
+      try { boot.media[lab.id] = await api('setLabVideo', lab.id, video.value); video.value = boot.media[lab.id]; toast('Video saved.'); }
+      catch (e) { toast(errMsg(e), true); }
+    }}, 'Save video')),
+    lab.hasKey ? keyEditor(lab) : null);
+}
 function keyEditor(lab) {
   const box = h('div', {}, h('p', {class: 'muted'}, 'Loading…'));
   const details = h('details', {class: 'keys', ontoggle: async () => {
@@ -481,11 +991,10 @@ function keyEditor(lab) {
     const picks = [];
     const rows = full.lab.items.map((item, i) => {
       if (item.kind !== 'choice') return null;
-      const sel = h('select', {'aria-label': 'Answer for item ' + (i + 1)},
-        h('option', {value: ''}, '—'),
+      const sel = h('select', {'aria-label': 'Answer for item ' + (i + 1)}, h('option', {value: ''}, '—'),
         item.choices.map((c, j) => { const l = String.fromCharCode(97 + j); return h('option', {value: l, selected: keys[i + 1] === l}, l + '. ' + c); }));
       picks.push([i + 1, sel]);
-      return h('div', {class: 'keyrow'}, h('span', {}, h('strong', {}, (i + 1) + '. '), item.q), sel);
+      return h('div', {class: 'keyrow'}, h('span', {}, h('strong', {}, (i + 1) + '. '), rich(item.q)), sel);
     });
     const save = h('button', {type: 'button'}, 'Save answer key');
     save.onclick = async () => {
@@ -496,53 +1005,39 @@ function keyEditor(lab) {
       catch (e) { toast(errMsg(e), true); }
       save.disabled = false;
     };
-    const written = full.lab.items.filter(it => it.kind === 'text').length;
-    box.replaceChildren(h('p', {class: 'muted'}, 'Pick the correct letter for each item. Students never see this.' +
-      (written ? ' ' + written + ' written item(s) are graded by you.' : '')), h('div', {}, rows), h('div', {style: 'margin-top:10px'}, save));
+    const written = full.lab.items.filter(it => it.kind !== 'choice').length;
+    box.replaceChildren(h('p', {class: 'muted small'}, 'Pick the correct letter for each item. Students never see this.' +
+      (written ? ' ' + written + ' written/link item(s) are graded by you.' : '')), h('div', {}, rows), h('div', {style: 'margin-top:10px'}, save));
   }}, h('summary', {}, 'Answer key'), box);
   return details;
 }
 
-function teacherRoster(body) {
-  body.append(h('div', {class: 'panel'},
-    h('p', {}, 'Students come from the ', h('strong', {}, 'Roster'), ' tab (your student directory: Full Name | PHINMA Email | Subject Enrollment). Only @phinmaed.com emails listed there can sign in, and each student sees only the subjects in their enrollment. Add co-teachers in the ', h('strong', {}, 'Teachers'), ' tab.'),
-    h('a', {class: 'btn', href: boot.sheetUrl, target: '_blank', rel: 'noopener'}, 'Open class spreadsheet'), ' ',
-    h('button', {type: 'button', class: 'ghost', onclick: async () => { try { boot = await api('getBootstrap'); teacherHome(); toast('Class list reloaded.'); } catch (e) { toast(errMsg(e), true); } }}, 'Reload class list')),
-  h('div', {class: 'tablewrap'}, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Subject'), h('th', {}, 'Students'), h('th', {}, 'Labs'))),
-    h('tbody', {}, boot.subjects.map(s => h('tr', {}, h('td', {}, s.name), h('td', {}, s.count),
-      h('td', {}, boot.labs.filter(l => l.subject === s.name).length)))))));
+function teacherRoster() {
+  const s = boot.subjects.find(x => x.name === S.subject) || {count: 0};
+  view(h('header', {class: 'pagehead'}, h('span', {class: 'kicker'}, S.subject), h('h1', {}, 'Class list')),
+    h('section', {class: 'panel'},
+      h('p', {}, h('strong', {}, s.count + ' students'), ' enrolled in ' + S.subject + '. Students come from the ', h('strong', {}, 'Roster'),
+        ' tab (Full Name | PHINMA Email | Subject Enrollment). Only @phinmaed.com emails listed there can sign in. Add co-teachers in the ', h('strong', {}, 'Teachers'), ' tab.'),
+      h('div', {class: 'row'}, h('a', {class: 'btn', href: boot.sheetUrl, target: '_blank', rel: 'noopener'}, 'Open class spreadsheet'),
+        h('button', {type: 'button', class: 'ghost', onclick: async () => {
+          try { boot = await api('reloadRoster'); route('roster'); toast('Class list reloaded.'); } catch (e) { toast(errMsg(e), true); }
+        }}, 'Reload class list'))),
+    h('div', {class: 'tablewrap'}, h('table', {}, h('thead', {}, h('tr', {}, ['Subject', 'Students', 'Modules', 'Activities'].map(t => h('th', {}, t)))),
+      h('tbody', {}, boot.subjects.map(x => h('tr', {}, h('td', {}, x.name), h('td', {}, x.count),
+        h('td', {}, ((boot.courses || []).find(c => c.subject === x.name) || {modules: []}).modules.length),
+        h('td', {}, boot.labs.filter(l => l.subject === x.name).length)))))));
 }
 
-function teacherGrades(body) {
-  const out = h('div', {});
-  const btn = h('button', {type: 'button'}, 'Export ' + T.subject + ' grades to spreadsheet');
-  btn.onclick = async () => {
-    btn.disabled = true;
-    try {
-      const res = await api('exportGrades', T.subject);
-      out.replaceChildren(h('p', {}, 'Saved to tab ', h('strong', {}, res.name), '. ',
-        h('a', {href: res.url, target: '_blank', rel: 'noopener'}, 'Open it')),
-        h('div', {class: 'tablewrap'}, h('table', {}, h('thead', {}, h('tr', {}, res.header.map(t => h('th', {}, t)))),
-          h('tbody', {}, res.rows.map(r => h('tr', {}, r.map(c => h('td', {}, String(c).replace(/^'/, '')))))))));
-    } catch (e) { toast(errMsg(e), true); }
-    btn.disabled = false;
-  };
-  body.append(h('div', {class: 'panel'}, btn, h('p', {class: 'muted', style: 'margin-top:8px'}, 'Only graded work counts. Re-export any time; the tab is overwritten.')), out);
-}
-
-// ---------- start ----------
+// ================= start =================
 function home() {
   if (boot.error) {
+    $('#nav').replaceChildren(h('div', {class: 'brand'}, h('b', {}, 'CITE'), h('span', {}, 'Virtual Lab')));
     view(h('h1', {}, 'Sign-in needed'), h('div', {class: 'notice bad'}, boot.error),
       h('p', {class: 'muted'}, 'Fix the account issue, then reload this page.'));
     return;
   }
-  $('#who').textContent = boot.user.name + ' · ' + (boot.user.role === 'teacher' ? 'Teacher' : boot.user.subjects.join(' & '));
-  boot.user.role === 'teacher' ? teacherHome() : studentHome();
+  presence.start();
+  route(boot.user.role === 'teacher' ? 'live' : 'course');
 }
-$('#home').onclick = () => go(() => {
-  if (boot.error || boot.user.role === 'teacher') return home();
-  studentHomeFresh();
-});
 home();
 </script>
