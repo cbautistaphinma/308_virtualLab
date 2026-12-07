@@ -44,6 +44,29 @@ async function go(render) {
   presence.lab(null);
   render();
 }
+// Browser Back/Forward: every page pushes its state; going back re-renders it.
+const HIST = typeof google !== 'undefined' && google.script && google.script.history;
+let skipPush = false, firstState = true;
+function remember(state) {
+  if (skipPush) { skipPush = false; return; }
+  if (!HIST) return;
+  state = Object.assign({subject: S.subject}, state);
+  if (firstState) { firstState = false; HIST.replace(state); } else HIST.push(state);
+}
+function restore(state) {
+  if (!state || !state.p) return;
+  skipPush = true;   // the page we re-render must not push itself again
+  if (state.subject) S.subject = state.subject;
+  if (state.p === 'module') { drawShell(); go(() => studentModule(state.n)); }
+  else if (state.p === 'lab') { drawShell(); go(() => studentLab(state.id, state.preview)); }
+  else route(state.page);
+}
+if (HIST) HIST.setChangeHandler(e => restore(e.state));
+/** Breadcrumbs: [[label, onclick], ..., [current]]. */
+function crumbs(items) {
+  return h('nav', {class: 'crumbs', 'aria-label': 'Breadcrumb'}, h('ol', {}, items.map(([label, fn], i) => h('li', {},
+    fn ? h('button', {type: 'button', class: 'crumb', onclick: fn}, label) : h('span', {'aria-current': 'page'}, label)))));
+}
 function view(...nodes) { $('#app').replaceChildren(...nodes.flat(9).filter(n => n != null && n !== false)); window.scrollTo(0, 0); }
 /** `code` and **bold** inside plain text, never HTML. */
 const rich = text => String(text || '').split('`').map((part, i) => i % 2 ? h('code', {}, part)
@@ -527,6 +550,7 @@ function drawShell() {
 }
 function route(page) {
   S.page = page;
+  remember({p: 'page', page});
   drawShell();
   go(({live: teacherLive, subs: teacherSubs, book: teacherBook, mods: teacherModules, roster: teacherRoster,
     course: studentCourse, grades: studentGrades})[page]);
@@ -625,8 +649,9 @@ function studentCourse() {
 function studentModule(n) {
   const m = course().modules.find(x => x.n === n);
   const labs = myLabs().filter(l => l.module === n);
-  view(h('div', {class: 'row'}, h('button', {type: 'button', class: 'ghost', onclick: () => go(studentCourse)}, '← All modules')),
-    h('header', {class: 'pagehead'}, h('span', {class: 'kicker'}, S.subject + ' · Module ' + n), h('h1', {}, m.title)),
+  remember({p: 'module', n});
+  view(crumbs([['My course', () => route('course')], ['Module ' + n]]),
+    h('header', {class: 'pagehead'}, h('h1', {}, m.title)),
     h('section', {class: 'card objectives'}, h('h3', {}, 'By the end of this module you can'), h('ol', {}, m.objectives.map(o => h('li', {}, o)))),
     h('h2', {class: 'section'}, 'Activities'),
     labs.length ? h('div', {class: 'acts'}, labs.map(actRow))
@@ -647,6 +672,7 @@ async function studentRefresh() {
 }
 
 async function studentLab(labId, teacherPreview) {
+  remember({p: 'lab', id: labId, preview: Boolean(teacherPreview)});
   view(h('p', {class: 'muted'}, 'Opening…'));
   let data;
   try { data = await api('openLab', labId); } catch (e) { view(h('div', {class: 'notice bad'}, errMsg(e))); return; }
@@ -781,11 +807,12 @@ async function studentLab(labId, teacherPreview) {
   };
   document.body.classList.add('focus');
   view(
-    h('div', {class: 'row spread'}, h('div', {class: 'row'}, h('button', {type: 'button', class: 'ghost',
-      onclick: () => go(teacherPreview ? teacherModules : () => studentModule(lab.module))}, '← ' + (teacherPreview ? 'Modules' : 'Module ' + lab.module)), sideBtn,
+    h('div', {class: 'row spread'}, h('div', {class: 'row'}, crumbs(teacherPreview
+        ? [['Modules', () => route('mods')], ['Module ' + lab.module, () => route('mods')], [lab.subtitle.split(/\s*·\s*/)[0]]]
+        : [['My course', () => route('course')], ['Module ' + lab.module, () => go(() => studentModule(lab.module))], [lab.subtitle.split(/\s*·\s*/)[0]]]), sideBtn,
       video ? h('button', {type: 'button', class: 'demo-btn', onclick: () => openDialog('Demonstration · ' + lab.subtitle, videoFrame(video), true)}, icon('play'), 'Watch demo') : null),
     h('span', {class: 'row'}, compBadge(lab.component), pill(st), assignment ? h('span', {class: 'muted small'}, assignment.open ? fmtDue(assignment.due) : 'Closed') : null)),
-    h('header', {class: 'pagehead tight'}, h('span', {class: 'kicker'}, lab.subject + ' · Module ' + lab.module + ' · ' + lab.title), h('h1', {}, lab.subtitle)),
+    h('header', {class: 'pagehead tight'}, h('h1', {}, lab.subtitle)),
     notices,
     (layout.append(
       h('aside', {class: 'panel side'}, sideTabs, sideBody),
