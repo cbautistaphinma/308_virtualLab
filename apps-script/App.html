@@ -385,6 +385,54 @@ const DIAGRAMS = {
       p.style.transition = ''; at(to);
     },
   },
+  'dev-toolkit': {
+    title: 'Your developer toolkit',
+    build() {
+      const tools = [['code', 'VS Code', 'the editor'], ['git', 'Git', 'version control'], ['ext', 'Extensions', 'Live Server · Prettier · GitLens'], ['gh', 'GitHub', 'your online account']];
+      return h('div', {class: 'dg-kit'},
+        h('div', {class: 'dg-nodes n4'}, tools.map(([k, t, sub]) => h('div', {class: 'dg-node', 'data-k': k}, h('span', {class: 'dg-tick'}, '✓'), h('strong', {}, t), h('span', {}, sub)))),
+        h('pre', {class: 'dg-term'}, h('span', {class: 'dg-cmd'}), '\n', h('span', {class: 'dg-out'})));
+    },
+    steps: [
+      {text: 'Four tools, installed in this order, make a working web developer setup.', done: [], cmd: '', out: ''},
+      {text: '**VS Code** is where you write code. Prove it is installed and on your PATH:', done: ['code'], cmd: 'code --version', out: '1.10x.x'},
+      {text: '**Git** tracks every change. Check it, then tell it your name and email (they label every commit):', done: ['code', 'git'], cmd: 'git --version', out: 'git version 2.5x.x'},
+      {text: 'Make new repositories start on `main`, then confirm your settings:', done: ['code', 'git'], cmd: 'git config --global init.defaultBranch main', out: 'user.name=Juan Dela Cruz  ·  init.defaultbranch=main'},
+      {text: '**Extensions** add live preview, auto-formatting and Git history inside VS Code. List them:', done: ['code', 'git', 'ext'], cmd: 'code --list-extensions', out: 'eamodio.gitlens\nesbenp.prettier-vscode\nritwickdey.liveserver'},
+      {text: 'A **GitHub** account (with two-factor authentication) is where your projects live online.', done: ['code', 'git', 'ext', 'gh'], cmd: '', out: 'https://github.com/your-username'},
+      {text: 'All four ready: paste each output into Let\'s Practice 2.1 as proof.', done: ['code', 'git', 'ext', 'gh'], cmd: '', out: '✓ Setup complete'},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-node').forEach(n => { const on = st.done.includes(n.dataset.k); n.classList.toggle('on', on); n.classList.toggle('done', on); });
+      stage.querySelector('.dg-cmd').textContent = st.cmd ? '> ' + st.cmd : '';
+      stage.querySelector('.dg-out').textContent = st.out;
+    },
+  },
+  'ai-check': {
+    title: 'Before you use AI-generated code',
+    build() {
+      const qs = [['1', 'Do I understand every line?', 'No → study it or ask, before using it'], ['2', 'Did I run and test it?', 'No → AI often invents functions or misses edge cases'],
+        ['3', 'Is my prompt free of passwords and personal data?', 'No → remove it (Data Privacy Act)'], ['4', 'Does the activity allow it, and did I disclose it?', 'No → follow the rule; write a disclosure note']];
+      return h('div', {class: 'dg-ai'}, qs.map(([k, q, no]) => h('div', {class: 'dg-q', 'data-k': k}, h('b', {}, k), h('strong', {}, q), h('em', {class: 'dg-ans'}), h('span', {}, no))),
+        h('div', {class: 'dg-verdict'}));
+    },
+    steps: [
+      {text: 'AI can write code fast. Before you submit or ship any of it, ask four questions, in order.', k: '*', ans: {}},
+      {text: '**Understand it.** If you cannot explain a line, you are not ready to use it.', k: '1', ans: {1: 'yes'}},
+      {text: '**Test it.** Run it with normal and tricky inputs. Remember `isSlotFree`: it ran without errors but gave the wrong answer.', k: '2', ans: {1: 'yes', 2: 'yes'}},
+      {text: '**Protect data.** Never paste passwords, API keys or anyone\'s personal data into an AI tool.', k: '3', ans: {1: 'yes', 2: 'yes', 3: 'yes'}},
+      {text: '**Follow the rule and disclose.** Say which tool you used and for what.', k: '4', ans: {1: 'yes', 2: 'yes', 3: 'yes', 4: 'yes'}},
+      {text: 'Four yeses: the code is yours to submit, and you are responsible for it. Any "no" means stop and fix that first.', k: '*', ans: {1: 'yes', 2: 'yes', 3: 'yes', 4: 'yes'}, verdict: 'Ready to submit, with your disclosure note'},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-q').forEach(r => {
+        const k = r.dataset.k, a = st.ans[k];
+        r.classList.toggle('on', st.k === '*' || st.k === k); r.classList.toggle('dim', st.k !== '*' && st.k !== k && !a);
+        r.classList.toggle('yes', a === 'yes'); r.querySelector('.dg-ans').textContent = a === 'yes' ? 'Yes ✓' : '';
+      });
+      const v = stage.querySelector('.dg-verdict'); v.textContent = st.verdict || ''; v.classList.toggle('show', !!st.verdict);
+    },
+  },
   'status-classes': {
     title: 'Status code classes in the clinic API',
     build() {

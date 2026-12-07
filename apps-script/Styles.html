@@ -443,4 +443,19 @@ button.busy:not(.ghost)::after{border-color:var(--primary-fg);border-right-color
 .navlink.busy{color:inherit!important}.navlink.busy>*{visibility:visible}.navlink.busy::after{left:auto;right:10px}
 .astate{display:inline-flex;align-items:center;gap:6px}
 @media(prefers-reduced-motion:reduce){.spinner,button.busy::after{animation-duration:2s}}
+
+/* dev-toolkit + ai-check diagrams */
+.dg-kit .dg-node{position:relative}.dg-tick{position:absolute;top:4px;right:6px;font-size:12px;font-weight:700;color:var(--success);opacity:0;transition:opacity .3s}
+.dg-node.done .dg-tick{opacity:1}
+.dg-term{margin:10px 0 0;min-height:64px;background:#0b0b0d;color:#d4d4d8;border-radius:8px;padding:10px 12px;font:12px/1.5 var(--mono);white-space:pre-wrap}
+.dg-term .dg-cmd{color:#86efac}
+.dg-ai{display:flex;flex-direction:column;gap:6px}
+.dg-q{display:grid;grid-template-columns:24px 1fr auto;gap:0 10px;align-items:center;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:12.5px;transition:opacity .3s,border-color .3s,background .3s}
+.dg-q b{grid-row:span 2;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--muted);font-size:12px}
+.dg-q span{grid-column:2/4;color:var(--muted-fg);font-size:11.5px}
+.dg-q .dg-ans{font-style:normal;font-weight:700;color:var(--success);font-size:12px}
+.dg-q.on{border-color:var(--primary)}.dg-q.dim{opacity:.4}.dg-q.yes{background:#f0fdf4}.dg-q.yes b{background:var(--success);color:#fff}
+.dg-verdict{text-align:center;font-weight:600;padding:8px;border-radius:8px;background:#f0fdf4;color:#067647;opacity:0;transition:opacity .4s;min-height:20px}
+.dg-verdict.show{opacity:1}
+.dg.big .dg-q{font-size:15px}.dg.big .dg-q span{font-size:13px}.dg.big .dg-term{font-size:14px}
 </style>
