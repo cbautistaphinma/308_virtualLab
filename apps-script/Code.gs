@@ -199,8 +199,17 @@ function reloadRoster() {
 
 // ---------- Identity ----------
 
+// Who is calling is looked up once per 2 minutes, not on every click (it reads the Teachers and Roster tabs).
+let USER_ = null;
 function currentUser_() {
-  return resolveUser_(norm_(Session.getActiveUser().getEmail()), rows_('teachers'), students_());
+  if (USER_) return USER_;
+  const email = norm_(Session.getActiveUser().getEmail());
+  const cache = CacheService.getScriptCache(), key = 'user:v1:' + email;
+  const hit = email && cache.get(key);
+  if (hit) return (USER_ = JSON.parse(hit));
+  USER_ = resolveUser_(email, rows_('teachers'), students_());
+  cache.put(key, JSON.stringify(USER_), 120);
+  return USER_;
 }
 
 function resolveUser_(email, teachers, students) {

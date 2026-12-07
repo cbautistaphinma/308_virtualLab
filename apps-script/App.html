@@ -15,16 +15,40 @@ function h(tag, attrs, ...kids) {
   return el;
 }
 // In the teacher's student view, student writes are simulated: nothing reaches the sheet.
-const PREVIEW_FAKE = {saveDraft: () => ({savedAt: new Date().toISOString()}), submitLab: () => ({ok: true}), checkIn: () => ({}), ping: () => ({checkin: []})};
+const PREVIEW_FAKE = {saveDraft: () => ({savedAt: new Date().toISOString()}), submitLab: () => ({ok: true}), checkIn: () => ({}), ping: () => ({checkin: []}),
+  getBootstrap: () => boot};
 const api = (name, ...args) => boot && boot.user && boot.user.preview && PREVIEW_FAKE[name]
   ? new Promise(ok => setTimeout(() => ok(PREVIEW_FAKE[name](...args)), 150))
   : new Promise((ok, fail) => google.script.run.withSuccessHandler(ok).withFailureHandler(fail)[name](...args));
 let teacherBoot = null;
-async function enterStudentView() {
-  try { const v = await api('getStudentView', S.subject); teacherBoot = boot; boot = v; S.page = ''; route('course'); toast('Student view: nothing you do here is saved.'); }
-  catch (e) { toast(errMsg(e), true); }
+// The student view is built on the server (a few seconds), so it is loaded in the background before the teacher clicks.
+const SV_CACHE = {};
+function prefetchStudentView(subject) {
+  const hit = SV_CACHE[subject];
+  if (hit && Date.now() - hit.at < 120000) return hit.p;
+  const p = new Promise((ok, fail) => google.script.run.withSuccessHandler(ok).withFailureHandler(fail).getStudentView(subject));
+  p.catch(() => delete SV_CACHE[subject]);
+  SV_CACHE[subject] = {at: Date.now(), p};
+  return p;
 }
-function exitStudentView() { if (!teacherBoot) return; boot = teacherBoot; teacherBoot = null; S.page = ''; route('live'); }
+async function enterStudentView(e) {
+  const btn = e && e.currentTarget;
+  if (btn) { btn.disabled = true; btn.lastChild.textContent = 'Opening…'; }
+  try {
+    const v = await prefetchStudentView(S.subject);
+    teacherBoot = boot; boot = JSON.parse(JSON.stringify(v)); S.page = ''; route('course');
+    toast('Student view: nothing you do here is saved.');
+  } catch (err) {
+    toast(errMsg(err), true);
+    if (btn) { btn.disabled = false; btn.lastChild.textContent = 'View as student'; }
+  }
+}
+async function exitStudentView() {
+  LAB_CACHE.clear();
+  if (teacherBoot) { boot = teacherBoot; teacherBoot = null; }
+  else { try { boot = await new Promise((ok, fail) => google.script.run.withSuccessHandler(ok).withFailureHandler(fail).getBootstrap()); } catch (err) { toast(errMsg(err), true); return; } }
+  S.page = ''; route('live');
+}
 const errMsg = e => (e && e.message) || String(e);
 let boot = BOOT;
 let leaving = null;   // async flush for the current view
@@ -541,7 +565,7 @@ function drawShell() {
     })) : h('div', {class: 'subj one'}, S.subject),
     h('nav', {}, h('span', {class: 'navlabel'}, u.role === 'teacher' ? 'Teach' : 'Learn'), items.map(([id, text]) => h('button', {type: 'button', class: 'navlink' + (id === S.page ? ' on' : ''),
       'aria-current': id === S.page ? 'page' : null, title: text, onclick: () => route(id)}, icon(id), h('span', {}, text))),
-      u.role === 'teacher' ? h('button', {type: 'button', class: 'navlink', title: 'See the student screens for ' + S.subject + ' (nothing is saved)', onclick: enterStudentView}, icon('eye'), h('span', {}, 'View as student')) : null),
+      u.role === 'teacher' ? h('button', {type: 'button', class: 'navlink', title: 'See the student screens for ' + S.subject + ' (nothing is saved)', onpointerenter: () => prefetchStudentView(S.subject), onclick: enterStudentView}, icon('eye'), h('span', {}, 'View as student')) : null),
     u.role === 'student' ? sideGrade() : null,
     u.preview ? h('div', {class: 'preview-bar', role: 'status'}, icon('eye'), h('span', {}, 'Student view · nothing is saved'),
       h('button', {type: 'button', class: 'sm', onclick: exitStudentView}, 'Back to instructor')) : null,
@@ -550,6 +574,7 @@ function drawShell() {
 }
 function route(page) {
   S.page = page;
+  if (boot.user.role === 'teacher' && !boot.user.preview) setTimeout(() => S.subject && prefetchStudentView(S.subject), 1500);
   remember({p: 'page', page});
   drawShell();
   go(({live: teacherLive, subs: teacherSubs, book: teacherBook, mods: teacherModules, roster: teacherRoster,
@@ -620,7 +645,7 @@ function actRow(l) {
   const status = l.sub ? l.sub.status : 'none';
   const open = l.assignment && l.assignment.open;
   const parts = l.subtitle.split(/\s*·\s*/);
-  return h('button', {type: 'button', class: 'act', onclick: () => go(() => studentLab(l.id))},
+  return h('button', {type: 'button', class: 'act', onpointerenter: () => prefetchLab(l.id), onclick: () => go(() => studentLab(l.id))},
     h('span', {class: 'act-comp c-' + l.component}, parts[1] ? parts[0] : compName(l.component)), h('span', {class: 'act-name'}, parts[1] || parts[0]),
     h('span', {class: 'act-status'}, pill(status), l.late ? [' ', pill('late', 'Late')] : null),
     h('span', {class: 'act-end'}, status === 'graded' ? l.sub.grade : open ? fmtDue(l.assignment.due).replace('No due date', '') : 'closed'));
@@ -649,6 +674,7 @@ function studentCourse() {
 function studentModule(n) {
   const m = course().modules.find(x => x.n === n);
   const labs = myLabs().filter(l => l.module === n);
+  labs.forEach(l => prefetchLab(l.id));
   remember({p: 'module', n});
   view(crumbs([['My course', () => route('course')], ['Module ' + n]]),
     h('header', {class: 'pagehead'}, h('h1', {}, m.title)),
@@ -671,11 +697,27 @@ async function studentRefresh() {
   route(S.page === 'grades' ? 'grades' : 'course');
 }
 
+// Labs load ahead of time (module page, hover) so opening one is instant. Each prefetched copy is used once, then dropped,
+// so coming back to a lab always shows the latest saved work.
+const LAB_CACHE = new Map();
+function prefetchLab(id) {
+  const hit = LAB_CACHE.get(id);
+  if (hit && Date.now() - hit.at < 90000) return;
+  const p = api('openLab', id);
+  p.catch(() => LAB_CACHE.delete(id));
+  LAB_CACHE.set(id, {at: Date.now(), p});
+}
+function takeLab(id) {
+  const hit = LAB_CACHE.get(id);
+  LAB_CACHE.delete(id);
+  return hit && Date.now() - hit.at < 90000 ? hit.p : api('openLab', id);
+}
+
 async function studentLab(labId, teacherPreview) {
   remember({p: 'lab', id: labId, preview: Boolean(teacherPreview)});
   view(h('p', {class: 'muted'}, 'Opening…'));
   let data;
-  try { data = await api('openLab', labId); } catch (e) { view(h('div', {class: 'notice bad'}, errMsg(e))); return; }
+  try { data = await takeLab(labId); } catch (e) { view(h('div', {class: 'notice bad'}, errMsg(e))); return; }
   const {lab, sub, assignment, video, marks} = data;
   const preview = data.preview && !boot.user.preview;   // the teacher's student view behaves like a real student
   const editable = data.editable;
@@ -755,6 +797,7 @@ async function studentLab(labId, teacherPreview) {
       try { localStorage.removeItem(storeKey); } catch (e) { /* ignore */ }
       leaving = null; document.onvisibilitychange = null;
       toast('Submitted. Your instructor will review it.');
+      LAB_CACHE.delete(lab.id); prefetchLab(lab.id);   // load the submitted lab while the grades refresh
       boot = await api('getBootstrap');
       studentLab(lab.id);
     } catch (e) {
@@ -1034,7 +1077,7 @@ function activityAdmin(lab) {
   const video = h('input', {type: 'url', placeholder: lab.video ? 'Uses the course demo video. Paste a Drive or YouTube link to replace it.' : 'Video link (Google Drive or YouTube, optional)', value: boot.media[lab.id] || ''});
   return h('div', {class: 'admin'},
     h('div', {class: 'row spread'}, h('span', {class: 'row'}, compBadge(lab.component), h('strong', {}, lab.subtitle)),
-      h('button', {type: 'button', class: 'ghost', onclick: () => go(() => studentLab(lab.id, true))}, 'Preview')),
+      h('button', {type: 'button', class: 'ghost', onpointerenter: () => prefetchLab(lab.id), onclick: () => go(() => studentLab(lab.id, true))}, 'Preview')),
     h('div', {class: 'row'}, h('label', {class: 'row nowrap inline'}, open, 'Open to students'), h('span', {class: 'muted small'}, 'Due'), due, save),
     h('div', {class: 'row nowrap'}, video, h('button', {type: 'button', class: 'ghost', onclick: async () => {
       try { boot.media[lab.id] = await api('setLabVideo', lab.id, video.value); video.value = boot.media[lab.id]; toast('Video saved.'); }
