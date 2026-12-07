@@ -24,7 +24,9 @@ const LIMITS_ = {html: 40000, css: 20000, answer: 4000, answers: 40000, reflecti
 
 // ---------- Web app entry ----------
 
-function doGet() {
+function doGet(e) {
+  // the Pages wrapper opens sign-in in a pop-up with ?signin=1; after sign-in show a "done" page there, not a second lab
+  if (e && e.parameter && e.parameter.signin) return signedIn_();
   const page = HtmlService.createTemplateFromFile('Index');
   let boot;
   try { boot = bootstrap_(currentUser_()); } catch (error) { boot = {error: error.message}; }
@@ -33,6 +35,17 @@ function doGet() {
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     // shown inside cbautistaphinma.github.io/308_virtualLab so that address stays in the browser
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function signedIn_() {
+  const done = 'https://cbautistaphinma.github.io/308_virtualLab/signed-in.html';
+  return HtmlService.createHtmlOutput(
+    '<div style="font:16px system-ui,sans-serif;text-align:center;padding:48px 20px;color:#1d2433">' +
+    '<div style="font-size:44px;color:#1a7f4b">&#10003;</div><h2 style="margin:8px 0">You are signed in</h2>' +
+    '<p style="color:#5b6475">Your lab tab is opening now.</p>' +
+    '<a href="' + done + '" target="_top" style="display:inline-block;margin-top:12px;padding:12px 22px;border-radius:10px;' +
+    'background:#1d4ed8;color:#fff;text-decoration:none;font-weight:600">Close this window</a></div>')
+    .setTitle('Signed in · PHINMA Virtual Lab').addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
 function include_(name) {

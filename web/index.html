@@ -55,10 +55,12 @@ const frame = document.getElementById('app');
 frame.src = url;
 setTimeout(() => { if (!ready) cover.classList.add('slow'); }, 9000);
 document.getElementById('direct').href = url;
+// signed-in.html (opened in the pop-up after sign-in) says so on this channel: reload the frame right away
+try { new BroadcastChannel('cite-lab').onmessage = e => { if (e.data === 'signed-in' && !ready) frame.src = url + (url.includes('?') ? '&' : '?') + 't=' + Date.now(); }; } catch (err) { /* old browser: the 10 s retry still works */ }
 // Sign-in can't happen inside a frame, and Google always returns to script.google.com afterwards. So sign-in runs in a
 // pop-up; this tab keeps reloading the frame until the signed-in lab reports ready, then closes the pop-up.
 document.getElementById('open').addEventListener('click', e => {
-  const w = window.open(url, 'cite-signin', 'width=520,height=680');
+  const w = window.open(url + (url.includes('?') ? '&' : '?') + 'signin=1', 'cite-signin', 'width=520,height=680');
   if (!w) return;                      // pop-up blocked: the link opens the lab in this tab instead
   e.preventDefault();
   cover.classList.add('signing'); document.getElementById('signing').hidden = false;

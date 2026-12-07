@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signed in · CITE Virtual Lab</title>
+<style>body{margin:0;font:16px system-ui,sans-serif;text-align:center;padding:48px 20px;background:#fff;color:#1d2433}p{color:#5b6475}
+@media (prefers-color-scheme:dark){body{background:#12151c;color:#e8ebf2}p{color:#a3abbb}}</style></head>
+<body><h2>You are signed in</h2><p>You can close this window. The lab is open in your other tab.</p>
+<script>
+// opened inside the sign-in pop-up: tell the lab tab, then close this window
+try { new BroadcastChannel('cite-lab').postMessage('signed-in'); } catch (e) {}
+setTimeout(() => window.close(), 300);
+</script></body></html>
