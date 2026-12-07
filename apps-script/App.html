@@ -82,7 +82,7 @@ function restore(state) {
   skipPush = true;   // the page we re-render must not push itself again
   if (state.subject) S.subject = state.subject;
   if (state.p === 'module') { drawShell(); go(() => studentModule(state.n)); }
-  else if (state.p === 'lab') { drawShell(); go(() => studentLab(state.id, state.preview)); }
+  else if (state.p === 'lab') { drawShell(); go(() => studentLab(state.id, state.preview, state.step)); }
   else route(state.page);
 }
 if (HIST) HIST.setChangeHandler(e => restore(e.state));
@@ -748,8 +748,8 @@ function takeLab(id) {
   return hit && Date.now() - hit.at < 90000 ? hit.p : api('openLab', id);
 }
 
-async function studentLab(labId, teacherPreview) {
-  remember({p: 'lab', id: labId, preview: Boolean(teacherPreview)});
+async function studentLab(labId, teacherPreview, startStep) {
+  remember({p: 'lab', id: labId, preview: Boolean(teacherPreview), step: startStep || ''});
   view(h('p', {class: 'muted'}, 'Opening…'));
   let data;
   try { data = await takeLab(labId); } catch (e) { view(h('div', {class: 'notice bad'}, errMsg(e))); return; }
@@ -855,57 +855,93 @@ async function studentLab(labId, teacherPreview) {
       : st === 'graded' ? 'Graded. Your work is read-only.' : 'Closed. Your work is read-only.'));
   }
 
-  let sideTab = isForm ? 'lesson' : 'tasks';
-  const sideTabs = h('div', {}), sideBody = h('div', {}), cache = {};
-  const panels = {
-    tasks: () => h('div', {}, list.el, lab.tryIt ? h('div', {class: 'notice'}, h('strong', {}, 'Try it: '), rich(lab.tryIt)) : null),
-    lesson: () => h('div', {}, isForm ? h('div', {class: 'notice'}, form.counter) : null, lessonPanel(lab, video)),
-  };
-  const sideItems = isForm ? [['lesson', 'Instructions']] : [['tasks', 'Tasks'], ['lesson', 'Lesson']];
-  const drawSide = () => {
-    sideTabs.replaceChildren(sideItems.length > 1 ? tabs(sideItems, sideTab, id => { sideTab = id; drawSide(); }) : '');
-    sideBody.replaceChildren(cache[sideTab] || (cache[sideTab] = panels[sideTab]()));
-  };
-  drawSide();
+  // Two steps: 1 Lesson (full-width reading) → 2 the activity. Students who already started open on step 2;
+  // the lesson stays one click away in a drawer while they work.
+  const doing = {practice: "Let's Practice", quiz: 'Quiz', reflection: 'Reflection', project: 'Project'}[lab.component] || 'Activity';
+  const short = lab.subtitle.split(/\s*·\s*/)[0];
+  let step = startStep || (sub || restored ? 'work' : 'learn');
+  let checked = false;
+  const startBtn = () => h('button', {type: 'button', class: 'start-btn', onclick: () => setStep('work', true)}, 'Start ' + short, h('span', {'aria-hidden': 'true'}, ' →'));
+  const [toc, article] = lessonArticle(lab, video);
+  const learn = h('div', {class: 'learn'}, h('nav', {class: 'toc-side', 'aria-label': 'Lesson sections'}, h('strong', {}, 'On this page'), toc, startBtn()),
+    h('article', {class: 'reading'}, article, h('div', {class: 'reading-end'}, h('p', {class: 'muted'}, 'Ready? Your answers save automatically while you work.'), startBtn())));
 
   const reflect = lab.reflection ? h('label', {}, 'Reflection: ' + lab.reflection,
     h('textarea', {rows: 3, maxlength: 2000, readonly: !editable || preview, value: reflection,
       oninput: e => { reflection = e.target.value; changed(); }})) : null;
-  let wide = false;
-  const sideWord = isForm ? 'lesson' : 'tasks';
-  try { wide = localStorage.getItem('lab:wide') === '1'; } catch (e) { /* ignore */ }
-  const layout = h('div', {class: 'lab' + (wide ? ' wide' : '')});
-  const sideBtn = h('button', {type: 'button', class: 'ghost', 'aria-pressed': String(wide)}, wide ? 'Show ' + sideWord : 'Hide ' + sideWord);
-  sideBtn.onclick = () => {
-    wide = !wide;
-    layout.classList.toggle('wide', wide);
-    sideBtn.textContent = wide ? 'Show ' + sideWord : 'Hide ' + sideWord;
-    sideBtn.setAttribute('aria-pressed', String(wide));
-    try { localStorage.setItem('lab:wide', wide ? '1' : '0'); } catch (e) { /* ignore */ }
-  };
+  let drawer = null;
+  const lessonBtn = h('button', {type: 'button', class: 'ghost', onclick: () => {
+    if (!drawer) {
+      drawer = h('aside', {class: 'drawer', 'aria-label': 'Lesson'},
+        h('div', {class: 'row spread drawer-head'}, h('strong', {}, 'Lesson · ' + short), h('button', {type: 'button', class: 'ghost sm', onclick: () => drawer.classList.remove('on')}, 'Close')),
+        h('div', {class: 'drawer-body'}, lessonPanel(lab, video)));
+      document.body.append(drawer);
+      const gone = new MutationObserver(() => { if (!layoutRoot.isConnected) { drawer.remove(); gone.disconnect(); } });
+      gone.observe($('#app'), {childList: true});
+    }
+    drawer.classList.toggle('on');
+  }}, icon('course'), 'Lesson');
+  const tasksAside = isForm ? null : h('aside', {class: 'panel side'}, h('strong', {class: 'side-title'}, 'Tasks'), list.el,
+    lab.tryIt ? h('div', {class: 'notice'}, h('strong', {}, 'Try it: '), rich(lab.tryIt)) : null);
+  const workView = h('div', {class: 'lab' + (isForm ? ' form-only' : '')}, tasksAside,
+    h('section', {}, isForm ? h('div', {class: 'notice counter-note'}, form.counter) : null, isForm ? form.el : work.el,
+      h('div', {class: 'panel'}, reflect,
+        h('div', {class: 'row spread', style: 'margin-top:10px'}, status,
+          h('div', {class: 'row'},
+            isForm ? null : h('button', {type: 'button', class: 'ghost', onclick: () => {
+              download('index.html', files.html, 'text/html');
+              if ((lab.files || []).includes('css')) download('style.css', files.css, 'text/css');
+              if ((lab.files || []).includes('js')) download('script.js', files.js, 'text/javascript');
+            }}, 'Download'),
+            editable && !preview ? h('button', {type: 'button', class: 'ghost', onclick: () => { dirty = true; save(); }}, 'Save now') : null,
+            submitBtn)))));
+
+  const stepTabs = h('div', {class: 'steps', role: 'tablist'});
+  const body = h('div', {});
+  function setStep(next, push) {
+    step = next;
+    stepTabs.replaceChildren(...[['learn', '1', 'Lesson'], ['work', '2', doing]].map(([id, n, label]) =>
+      h('button', {type: 'button', role: 'tab', 'aria-selected': String(id === step), onclick: () => setStep(id, true)}, h('b', {}, n), label)));
+    body.replaceChildren(step === 'learn' ? learn : workView);
+    lessonBtn.style.display = step === 'learn' ? 'none' : '';
+    if (drawer && step === 'learn') drawer.classList.remove('on');
+    if (step === 'work' && !isForm && !checked) { checked = true; refresh(); }
+    if (push) { remember({p: 'lab', id: lab.id, preview: Boolean(teacherPreview), step}); window.scrollTo(0, 0); }
+  }
   document.body.classList.add('focus');
+  const layoutRoot = h('div', {}, stepTabs);
   view(
     h('div', {class: 'row spread'}, h('div', {class: 'row'}, crumbs(teacherPreview
-        ? [['Modules', () => route('mods')], ['Module ' + lab.module, () => route('mods')], [lab.subtitle.split(/\s*·\s*/)[0]]]
-        : [['My course', () => route('course')], ['Module ' + lab.module, () => go(() => studentModule(lab.module))], [lab.subtitle.split(/\s*·\s*/)[0]]]), sideBtn,
-      video ? h('button', {type: 'button', class: 'demo-btn', onclick: () => openDialog('Demonstration · ' + lab.subtitle, videoFrame(video), true)}, icon('play'), 'Watch demo') : null),
-    h('span', {class: 'row'}, compBadge(lab.component), pill(st), assignment ? h('span', {class: 'muted small'}, assignment.open ? fmtDue(assignment.due) : 'Closed') : null)),
+        ? [['Modules', () => route('mods')], ['Module ' + lab.module, () => route('mods')], [short]]
+        : [['My course', () => route('course')], ['Module ' + lab.module, () => go(() => studentModule(lab.module))], [short]])),
+      h('span', {class: 'row'}, compBadge(lab.component), pill(st), assignment ? h('span', {class: 'muted small'}, assignment.open ? fmtDue(assignment.due) : 'Closed') : null)),
     h('header', {class: 'pagehead tight'}, h('h1', {}, lab.subtitle)),
+    h('div', {class: 'row spread stepbar'}, layoutRoot, h('div', {class: 'row'}, lessonBtn,
+      video ? h('button', {type: 'button', class: 'demo-btn', onclick: () => openDialog('Demonstration · ' + lab.subtitle, videoFrame(video), true)}, icon('play'), 'Watch demo') : null)),
     notices,
-    (layout.append(
-      h('aside', {class: 'panel side'}, sideTabs, sideBody),
-      h('section', {}, isForm ? form.el : work.el,
-        h('div', {class: 'panel'}, reflect,
-          h('div', {class: 'row spread', style: 'margin-top:10px'}, status,
-            h('div', {class: 'row'},
-              isForm ? null : h('button', {type: 'button', class: 'ghost', onclick: () => {
-                download('index.html', files.html, 'text/html');
-                if ((lab.files || []).includes('css')) download('style.css', files.css, 'text/css');
-                if ((lab.files || []).includes('js')) download('script.js', files.js, 'text/javascript');
-              }}, 'Download'),
-              editable && !preview ? h('button', {type: 'button', class: 'ghost', onclick: () => { dirty = true; save(); }}, 'Save now') : null,
-              submitBtn))))), layout));
-  if (!isForm) refresh();
+    body);
+  setStep(step, false);
+}
+/** The lesson as a readable article plus a clickable outline. */
+function lessonArticle(lab, video) {
+  const parts = [];
+  if (video) parts.push(['Demonstration video', h('section', {class: 'lesson-video'}, h('h2', {}, 'Demonstration video'), videoFrame(video),
+    h('p', {class: 'small muted'}, 'Narrated, with on-screen steps. Turn on sound, or follow the captions.'))]);
+  if (lab.objectives && lab.objectives.length) parts.push(['Objectives', h('section', {}, h('h2', {}, 'Objectives'), h('ul', {}, lab.objectives.map(o => h('li', {}, rich(o)))))]);
+  (lab.lesson || []).forEach(sct => parts.push([sct.h, h('section', {}, h('h2', {}, sct.h), h('p', {}, rich(sct.p)),
+    sct.visual ? diagram(sct.visual) : null, sct.code ? h('pre', {}, sct.code) : null)]));
+  if (lab.tasks && lab.tasks.length) parts.push(['What you will do', h('section', {}, h('h2', {}, 'What you will do'),
+    h('ol', {class: 'task-preview'}, lab.tasks.map(t => h('li', {}, rich(t.text)))))]);
+  const links = parts.map(([title, el], i) => h('button', {type: 'button', class: 'toc-link', onclick: () => el.scrollIntoView({behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start'})}, title));
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver(es => es.forEach(e => {
+      if (!e.isIntersecting) return;
+      const i = parts.findIndex(([, el]) => el === e.target);
+      links.forEach((l, j) => l.classList.toggle('on', j === i));
+    }), {rootMargin: '-20% 0px -70% 0px'});
+    parts.forEach(([, el]) => io.observe(el));
+  }
+  return [h('div', {class: 'toc-links'}, links), h('div', {class: 'lesson read'}, parts.map(([, el]) => el))];
 }
 
 // ================= teacher =================
