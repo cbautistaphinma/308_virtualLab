@@ -1,0 +1,175 @@
+1
+00:00:00,400 --> 00:00:02,588
+Let's Practice four point two.
+
+2
+00:00:02,588 --> 00:00:04,913
+In this demonstration, you will build a clinic
+
+3
+00:00:04,913 --> 00:00:08,075
+queue board. Your JavaScript will change the page,
+
+4
+00:00:08,075 --> 00:00:09,875
+with no reload.
+
+5
+00:00:10,525 --> 00:00:11,938
+Start with the lesson.
+
+6
+00:00:11,938 --> 00:00:13,825
+The diagram shows the DOM:
+
+7
+00:00:13,825 --> 00:00:16,950
+the tree the browser builds from your HTML.
+
+8
+00:00:16,950 --> 00:00:19,488
+JavaScript finds a node, changes it, and the
+
+9
+00:00:19,488 --> 00:00:23,450
+page updates. When you are ready, click Start.
+
+10
+00:00:24,128 --> 00:00:26,053
+This lab has three files:
+
+11
+00:00:26,053 --> 00:00:30,128
+index dot html, style dot css, and script
+
+12
+00:00:30,128 --> 00:00:33,016
+dot js. The seven tasks on the left
+
+13
+00:00:33,016 --> 00:00:35,928
+tick by themselves as your code works.
+
+14
+00:00:36,628 --> 00:00:39,791
+In index dot html, replace the comment with
+
+15
+00:00:39,791 --> 00:00:42,516
+a script tag for script dot js, and
+
+16
+00:00:42,516 --> 00:00:45,441
+add defer. The script then runs after the
+
+17
+00:00:45,441 --> 00:00:47,203
+DOM is built.
+
+18
+00:00:47,880 --> 00:00:49,905
+Open script dot js.
+
+19
+00:00:49,905 --> 00:00:52,455
+Use document dot query selector to find each
+
+20
+00:00:52,455 --> 00:00:55,005
+element you need, by its id.
+
+21
+00:01:14,267 --> 00:01:15,817
+Set the text content of today to the
+
+22
+00:01:15,817 --> 00:01:19,980
+date. Use text content, not inner HTML.
+
+23
+00:01:19,980 --> 00:01:23,492
+Text content is always shown as plain text.
+
+24
+00:01:24,168 --> 00:01:25,818
+Add a click listener to the Call next
+
+25
+00:01:25,818 --> 00:01:28,618
+button. Add one to the number, then show
+
+26
+00:01:28,618 --> 00:01:31,105
+it with three digits, like A dash zero
+
+27
+00:01:31,105 --> 00:01:32,793
+zero one.
+
+28
+00:01:34,426 --> 00:01:36,214
+Now the Add to queue button.
+
+29
+00:01:36,214 --> 00:01:37,889
+Trim the name, and stop if it is
+
+30
+00:01:37,889 --> 00:01:41,114
+blank. Otherwise create a list item, set its
+
+31
+00:01:41,114 --> 00:01:43,401
+text, append it to the queue, clear the
+
+32
+00:01:43,401 --> 00:01:45,826
+box, and update the count.
+
+33
+00:01:49,234 --> 00:01:50,522
+Try it in the preview.
+
+34
+00:01:50,522 --> 00:01:52,322
+Type a name and click Add.
+
+35
+00:01:52,322 --> 00:01:54,309
+The new patient appears and the count goes
+
+36
+00:01:54,309 --> 00:01:57,284
+up. All seven tasks pass.
+
+37
+00:01:57,986 --> 00:02:00,949
+Answer the reflection, then click Submit, and click
+
+38
+00:02:00,949 --> 00:02:02,549
+again to confirm.
+
+39
+00:02:02,549 --> 00:02:05,411
+Your grade appears right away, because every task
+
+40
+00:02:05,411 --> 00:02:07,611
+is checked automatically.
+
+41
+00:02:13,525 --> 00:02:16,488
+That's it. Next, in Let's Practice four point
+
+42
+00:02:16,488 --> 00:02:18,625
+three, you will draw a list of appointment
+
+43
+00:02:18,625 --> 00:02:21,263
+slots from data, and let patients search and
+
+44
+00:02:21,263 --> 00:02:22,525
+book.

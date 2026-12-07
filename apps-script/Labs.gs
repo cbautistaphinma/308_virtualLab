@@ -436,6 +436,7 @@ const COURSES_ = {
           },
           {
             id: 'ite308-m4-practice2',
+            video: 'ite308/m4-practice2.mp4',
             component: 'practice',
             name: "Let's Practice 4.2 · Clinic queue board with the DOM",
             type: 'code',

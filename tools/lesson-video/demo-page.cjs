@@ -21,7 +21,12 @@ const SUBS = {};
 const MOCK = {
   openLab: id => ({lab: LABS[id], video: '', assignment: {open: true, due: ${J(due)}}, sub: SUBS[id] || null, editable: !SUBS[id], preview: false}),
   saveDraft: () => ({savedAt: new Date().toISOString()}),
-  submitLab: (id, d) => { const now = new Date().toISOString(); SUBS[id] = Object.assign({status: 'submitted', submittedAt: now, savedAt: now}, d); return {ok: true}; },
+  submitLab: (id, d) => {
+    const now = new Date().toISOString(), g = typeof d.auto === 'number' ? d.auto : null;
+    SUBS[id] = Object.assign({}, d, {status: g == null ? 'submitted' : 'graded', grade: g, autoGraded: g != null, submittedAt: now, savedAt: now,
+      feedback: g == null ? '' : 'Auto-graded: all tasks passed; 1 of 1 written answers complete. Your instructor may review and adjust this grade.'});
+    return {status: SUBS[id].status, grade: g};
+  },
   getBootstrap: () => BOOT, ping: () => ({checkin: []}),
 };
 const google = {script: {run: (function mk(ok, bad) { return new Proxy({}, {get: (t, k) =>
@@ -31,6 +36,6 @@ const google = {script: {run: (function mk(ok, bad) { return new Proxy({}, {get:
 const html = read('Index.html')
   .replace("<?!= include_('Styles') ?>", '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Lab demo</title>' + read('Styles.html'))
   .replace('<?!= boot ?>', J(boot))
-  .replace("<?!= include_('App') ?>", mock + read('App.html') + `<script>try{localStorage.clear()}catch(e){}setTimeout(()=>go(()=>studentLab(${J(labId)})),300)<\/script>`);
+  .replace("<?!= include_('App') ?>", mock + read('App.html').replace("sandbox: 'allow-scripts allow-modals'", "sandbox: 'allow-scripts allow-modals allow-same-origin'") /* filming only: lets the recorder click inside the preview */ + `<script>try{localStorage.clear()}catch(e){}setTimeout(()=>go(()=>studentLab(${J(labId)})),300)<\/script>`);
 fs.writeFileSync(out, html);
 console.log('wrote', out);
