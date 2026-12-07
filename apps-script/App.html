@@ -185,9 +185,17 @@ function workspace(lab, files, opts) {
     readonly: !opts.editable, value: files[current] || ''});
   const bar = h('div', {class: 'bar', role: 'tablist'});
   const drawBar = () => bar.replaceChildren(...(lab.files || ['html']).map(f => h('button', {type: 'button', role: 'tab',
-    'aria-selected': String(f === current), onclick: () => { current = f; area.value = files[f] || ''; drawBar(); }}, FILE_NAMES[f])));
+    'aria-selected': String(f === current), onclick: () => { current = f; area.value = files[f] || ''; area.scrollTop = 0; lines(); drawBar(); }}, FILE_NAMES[f])));
   drawBar();
-  area.oninput = () => { files[current] = area.value; opts.onChange && opts.onChange(); };
+  const gutter = h('div', {class: 'gutter', 'aria-hidden': 'true'});
+  const lines = () => {
+    const n = area.value.split('\n').length;
+    if (gutter._n !== n) { gutter._n = n; gutter.textContent = Array.from({length: n}, (_, i) => i + 1).join('\n'); }
+    gutter.scrollTop = area.scrollTop;
+  };
+  lines();
+  area.onscroll = () => { gutter.scrollTop = area.scrollTop; };
+  area.oninput = () => { files[current] = area.value; lines(); opts.onChange && opts.onChange(); };
   area.onkeydown = e => {
     if (e.key !== 'Tab' || e.shiftKey || !opts.editable) return;
     e.preventDefault();
@@ -206,7 +214,7 @@ function workspace(lab, files, opts) {
   };
   const refreshPreview = () => { logs.replaceChildren(); logCount.textContent = '0'; showPreview(frame, lab, files, onLog); };
   const el = h('div', {class: 'work'},
-    h('div', {class: 'pane'}, bar, area),
+    h('div', {class: 'pane'}, bar, h('div', {class: 'editor'}, gutter, area)),
     h('div', {class: 'pane'}, h('div', {class: 'bar'}, h('span', {class: 'bar-title'}, 'Preview'),
       h('button', {type: 'button', title: 'Reload preview', onclick: refreshPreview}, '↻ Run')), frame, consoleBox),
     checker);
