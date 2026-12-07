@@ -310,6 +310,7 @@ const COURSES_ = {
           },
           {
             id: 'ite308-m3-practice2',
+            video: 'ite308/m3-practice2.mp4',
             component: 'practice',
             name: "Let's Practice 3.2 · Responsive clinic home page",
             type: 'code',

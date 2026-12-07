@@ -1,0 +1,171 @@
+1
+00:00:00,375 --> 00:00:02,750
+Let's Practice three point two.
+
+2
+00:00:02,750 --> 00:00:05,350
+In this demonstration, you will rebuild the clinic
+
+3
+00:00:05,350 --> 00:00:09,063
+home page with semantic HTML5, lay it out
+
+4
+00:00:09,063 --> 00:00:12,875
+with Flexbox and Grid, and make it responsive.
+
+5
+00:00:13,525 --> 00:00:15,725
+The activity opens on the lesson.
+
+6
+00:00:15,725 --> 00:00:17,750
+Read it, and watch the diagram:
+
+7
+00:00:17,750 --> 00:00:20,475
+Flexbox for the menu, Grid for the cards.
+
+8
+00:00:20,475 --> 00:00:22,925
+When you are ready, click Start.
+
+9
+00:00:23,575 --> 00:00:26,375
+The starter page is built from plain divs.
+
+10
+00:00:26,375 --> 00:00:28,425
+On the left are seven tasks that tick
+
+11
+00:00:28,425 --> 00:00:31,325
+by themselves. In the middle is the code,
+
+12
+00:00:31,325 --> 00:00:33,950
+and on the right a live preview.
+
+13
+00:00:34,626 --> 00:00:36,889
+First, add the viewport meta tag under the
+
+14
+00:00:36,889 --> 00:00:40,101
+charset line. Without it, phones pretend to be
+
+15
+00:00:40,101 --> 00:00:42,726
+a desktop and shrink the page.
+
+16
+00:00:43,453 --> 00:00:46,003
+Now replace the divs with landmarks.
+
+17
+00:00:46,003 --> 00:00:48,291
+The top div becomes header, and the menu
+
+18
+00:00:48,291 --> 00:00:49,928
+div becomes nav.
+
+19
+00:00:49,928 --> 00:00:53,128
+Change the matching closing tags too.
+
+20
+00:00:53,779 --> 00:00:56,254
+The content div becomes main, and the bottom
+
+21
+00:00:56,254 --> 00:00:58,254
+div becomes footer.
+
+22
+00:00:59,187 --> 00:01:02,012
+The services become a section, and each card
+
+23
+00:01:02,012 --> 00:01:04,625
+becomes an article, because each one makes sense
+
+24
+00:01:04,625 --> 00:01:06,162
+on its own.
+
+25
+00:01:15,257 --> 00:01:17,545
+Switch to style dot css.
+
+26
+00:01:17,545 --> 00:01:19,257
+Make the nav a flex container with a
+
+27
+00:01:19,257 --> 00:01:22,532
+gap. The links line up in one row.
+
+28
+00:01:23,207 --> 00:01:25,357
+Make the services a grid with a gap.
+
+29
+00:01:25,357 --> 00:01:27,420
+On a phone, that is one column:
+
+30
+00:01:27,420 --> 00:01:29,107
+mobile first.
+
+31
+00:01:29,782 --> 00:01:31,870
+Finally, add a media query.
+
+32
+00:01:31,870 --> 00:01:34,720
+From seven hundred sixty-eight pixels and wider, the
+
+33
+00:01:34,720 --> 00:01:36,945
+services get three columns.
+
+34
+00:01:36,945 --> 00:01:39,320
+The preview here is narrow, so it stays
+
+35
+00:01:39,320 --> 00:01:42,095
+one column; open the page full screen or
+
+36
+00:01:42,095 --> 00:01:45,107
+use the device toolbar to see three.
+
+37
+00:01:45,809 --> 00:01:47,922
+All seven tasks pass.
+
+38
+00:01:47,922 --> 00:01:50,759
+Answer the reflection question, then click Submit to
+
+39
+00:01:50,759 --> 00:01:53,572
+instructor, and click again to confirm.
+
+40
+00:01:53,572 --> 00:01:56,534
+Your work also saves automatically.
+
+41
+00:01:57,209 --> 00:01:59,997
+That's it. Next, in Let's Practice three point
+
+42
+00:01:59,997 --> 00:02:02,247
+three, you will build the same layout with
+
+43
+00:02:02,247 --> 00:02:04,459
+Tailwind CSS.
