@@ -41,13 +41,15 @@ Do every step while signed in to your **@phinmaed.com** Google account.
 
 | You want to… | Do this |
 |---|---|
-| Switch subject | **Subject** box (top right): ITE 308 or ITE 400 |
-| Open a lab or quiz | **Labs & schedule** → tick **Open to students**, set **Due**, then **Save** |
-| Set a quiz answer key | **Labs & schedule** → quiz card → **Answer key** → pick a letter per item → **Save answer key** |
-| Add a lesson video | Upload the video to Drive and set **Share → General access → PHINMA Education → Viewer**. Paste the link in the lab card, then click **Save video** |
+| Switch subject | **Subject** box at the top of the left menu |
+| Take attendance (Start of Class 5%) | **Live class → Start class check-in**. Show the 4-digit code; students enter it on their course page |
+| See who is working right now | **Live class**: green = typing in an activity, amber = online but idle, grey = offline. Refreshes every 15 s; click a student to open their work |
+| Grade new work immediately | **Live class → To grade → Grade**, or **Submissions** → pick an activity |
+| See final grades | **Gradebook**: syllabus weights (Effortful 55%, Mastery 45%), red below 80%, **Export to spreadsheet** |
+| Open a module or activity | **Modules** → **Open all** for a whole module, or tick **Open to students** per activity, set **Due**, then **Save** |
+| Set a quiz answer key | **Modules** → quiz → **Answer key** → pick a letter per item → **Save answer key** (Module 1 keys are in `ITE 308/Answer Keys - PRIVATE.md`) |
+| Add a lesson video | Upload the video to Drive and set **Share → General access → PHINMA Education → Viewer**. Paste the link on the activity in **Modules**, then **Save video** |
 | See it as a student | **Preview as student** (nothing is saved) |
-| Grade | **Submissions** → pick a lab → **Grade**. Enter a grade and feedback, then **Save grade** or **Return for revision**. **Next →** moves to the next student |
-| Grade sheet | **Grades → Export**, which creates or overwrites a `Grades ITE 308` / `Grades ITE 400` tab |
 | Change students | Edit the **Roster** tab (or paste a newer directory), then **Class list → Reload class list** |
 | Add a co-teacher | Add their email in the **Teachers** tab (the only other sheet edit you'll ever make) |
 

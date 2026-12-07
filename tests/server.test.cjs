@@ -117,7 +117,7 @@ test('lab catalog is well formed', () => {
     if (lab.type === 'form') {
       assert.ok(lab.items.length > 0);
       for (const it of lab.items) {
-        assert.ok(it.q && ['choice', 'text'].includes(it.kind), lab.id + ': bad item');
+        assert.ok(it.q && ['choice', 'text', 'url'].includes(it.kind), lab.id + ': bad item');
         if (it.kind === 'choice') assert.ok(it.choices.length >= 2);
       }
       continue;
@@ -156,4 +156,59 @@ test('answer key editor keeps other labs, validates letters, skips written items
   assert.deepEqual(stored.map(r => [...r]), [['other-lab', 1, 'a'], ['ite400-day7', 1, 'c'], ['ite400-day7', 16, 'e']]);
   assert.throws(() => app.setAnswerKey('ite400-day7', {1: 'e'}), /Item 1/);
   assert.throws(() => app.setAnswerKey('ite308-sas5', {}), /Only quizzes/);
+});
+
+test('grades follow the syllabus weights and the 80% rule', () => {
+  const labs = [
+    {id: 'p1', component: 'practice'}, {id: 'p2', component: 'practice'}, {id: 'r1', component: 'reflection'},
+    {id: 'q1', component: 'quiz'}, {id: 'x1', component: 'project'}, {id: 'p3', component: 'practice'}];
+  const assignments = [
+    {labId: 'p1', open: true, due: '2026-12-01'}, {labId: 'p2', open: true, due: '2026-12-01'},
+    {labId: 'r1', open: true, due: ''}, {labId: 'q1', open: false, due: ''}, {labId: 'p3', open: true, due: '2026-12-30'}];
+  const subs = [{labId: 'p1', status: 'graded', grade: 90}, {labId: 'r1', status: 'graded', grade: 100},
+    {labId: 'q1', status: 'graded', grade: 70}, {labId: 'p3', status: 'submitted', grade: null}];
+  const g = app.computeGrades_(labs, assignments, subs, 4, 3, '2026-12-07');
+  assert.equal(g.components.practice, 45, 'p1=90, p2 missing past due=0, p3 pending is left out');
+  assert.equal(g.components.reflection, 100);
+  assert.equal(g.components.quiz, 70);
+  assert.equal(g.components.project, null, 'nothing assigned yet');
+  assert.equal(g.components.start, 75);
+  assert.equal(g.effortful, Math.round((5 * 75 + 35 * 45 + 15 * 100) / 55 * 10) / 10);
+  assert.equal(g.mastery, 70);
+  assert.equal(g.final, Math.round((5 * 75 + 35 * 45 + 15 * 100 + 15 * 70) / 70 * 10) / 10);
+  assert.equal(g.status, 'at-risk');
+  const top = app.computeGrades_(labs, assignments.slice(0, 1), [{labId: 'p1', status: 'graded', grade: 95}], 0, 0, '2026-12-07');
+  assert.equal(top.final, 95);
+  assert.equal(top.status, 'on-track');
+  assert.equal(app.computeGrades_(labs, [], [], 0, 0, '2026-12-07').status, 'none');
+});
+
+test('presence: working, idle, offline', () => {
+  const now = 1e12;
+  assert.equal(app.presenceState_(null, now), 'offline');
+  assert.equal(app.presenceState_({at: now - 130000, editedAt: now - 1000}, now), 'offline');
+  assert.equal(app.presenceState_({at: now - 5000, editedAt: now - 30000}, now), 'working');
+  assert.equal(app.presenceState_({at: now - 5000, editedAt: now - 300000}, now), 'idle');
+  assert.equal(app.presenceState_({at: now - 5000, editedAt: 0}, now), 'idle');
+});
+
+test('check-in: only open sessions for my subjects that I have not checked into', () => {
+  const now = Date.now();
+  const iso = d => new Date(now + d).toISOString();
+  const sessions = [
+    {id: 'A', subject: 'ITE 308', code: '1111', openedAt: iso(-60000), closesAt: iso(600000)},
+    {id: 'B', subject: 'ITE 400', code: '2222', openedAt: iso(-90000), closesAt: iso(-1000)},
+    {id: 'C', subject: 'ITE 410', code: '3333', openedAt: iso(-60000), closesAt: iso(600000)}];
+  const user = {subjects: ['ITE 308', 'ITE 400']};
+  assert.deepEqual(app.pendingCheckins_(user, sessions, []).map(x => x.subject), ['ITE 308']);
+  assert.deepEqual(app.pendingCheckins_(user, sessions, [['k', 'A']]).length, 0);
+});
+
+test('link answers must be https and code labs keep script.js', () => {
+  const lab = {type: 'form', items: [{kind: 'url', q: 'Repo'}]};
+  assert.equal(JSON.parse(app.cleanWork_(lab, {answers: ['https://github.com/me/repo']}, true).answers)[0], 'https://github.com/me/repo');
+  assert.throws(() => app.cleanWork_(lab, {answers: ['javascript:alert(1)']}, false), /https/);
+  const js = {type: 'code', files: ['html', 'js']};
+  assert.equal(JSON.parse(app.cleanWork_(js, {html: '<p>', js: 'console.log(1)'}, false).answers).js, 'console.log(1)');
+  assert.equal(app.subFrom_(['k', 'e', 'l', 's', 'draft', '<p>', '', '{"js":"x()"}', '', '', '', '', '', '', '', '']).js, 'x()');
 });

@@ -6,11 +6,10 @@
 <?!= include_('Styles') ?>
 </head>
 <body>
-<header class="top">
-  <button class="brand" id="home" type="button"><b>CITE</b><span>Virtual Lab</span></button>
-  <span class="who" id="who"></span>
-</header>
-<main id="app"></main>
+<div class="shell">
+  <aside class="sidebar" id="nav" aria-label="Main navigation"></aside>
+  <main id="app"></main>
+</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script>const BOOT = <?!= boot ?>;</script>
 <?!= include_('App') ?>
