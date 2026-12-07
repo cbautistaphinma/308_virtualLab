@@ -2,6 +2,7 @@
  * Course catalog: subjects → modules → activities. LABS_ (bottom) flattens it for the engine.
  *
  * Activity fields: id (unique, never change after students start), component, name, type, + content.
+ *   (text items may set min: words needed for auto-grade credit; default 30 for long answers, 1 for pastes)
  *   component: 'practice' (Let's Practice) | 'reflection' | 'quiz' (Wrap-Up Quiz) | 'project' (Final Project)
  *              Start of Class (attendance) is not an activity: it comes from class-session check-ins.
  *   type 'code': editor with files ['html','css','js'], optional react:true, starter, tasks[].checks, reflection.
@@ -105,7 +106,7 @@ const COURSES_ = {
               {part: 'Inspect a real site', kind: 'url', q: 'The address of the site you inspected.'},
               {kind: 'text', lines: 2, q: 'Network tab → Protocol column for the main document: `http/1.1`, `h2` or `h3`? What does that tell you?'},
               {kind: 'text', lines: 2, q: 'Security panel: which TLS version and key exchange does the connection use?'},
-              {kind: 'text', lines: 4, q: 'Certificate: Issued to, Issued by (the CA), Valid from and Valid to. How many days is it valid, and does that fit the 200-day maximum for certificates issued after 15 March 2026?'},
+              {kind: 'text', min: 15, lines: 4, q: 'Certificate: Issued to, Issued by (the CA), Valid from and Valid to. How many days is it valid, and does that fit the 200-day maximum for certificates issued after 15 March 2026?'},
               {kind: 'text', lines: 3, q: 'Does the response include `strict-transport-security`? Copy its value and explain what `max-age` means in days.'},
               {kind: 'text', lines: 3, q: 'Type the address again with `http://`. With Preserve log on, which status code did you get first, and where were you sent?'},
               {part: 'Apply it', kind: 'text', lines: 5, q: 'A barangay health center wants its online appointment form on plain HTTP "because it only collects names and phone numbers." Give three reasons from this module why that is a bad decision.'},
@@ -224,9 +225,9 @@ const COURSES_ = {
               {kind: 'choice', q: 'Carla uses Copilot to generate the CSS for a navigation bar, reads and adjusts it, and notes this in her README. The activity allows AI help if you disclose it.', choices: ['Acceptable', 'Acceptable only with disclosure', 'Not acceptable']},
               {kind: 'choice', q: 'Dan pastes the real patient list (names, phone numbers, diagnoses) from the clinic he is building for into an AI tool to "make sample data".', choices: ['Acceptable', 'Acceptable only with disclosure', 'Not acceptable']},
               {kind: 'choice', q: 'Ella asks an AI to suggest test cases for her booking form, then writes and runs the tests herself. Her instructor allows AI for testing ideas.', choices: ['Acceptable', 'Acceptable only with disclosure', 'Not acceptable']},
-              {part: 'Review the AI-generated code', kind: 'text', lines: 4, q: 'What is wrong with `isSlotFree`, and why does `isSlotFree("11:00")` return `false`? Point to the exact line.'},
+              {part: 'Review the AI-generated code', kind: 'text', min: 15, lines: 4, q: 'What is wrong with `isSlotFree`, and why does `isSlotFree("11:00")` return `false`? Point to the exact line.'},
               {kind: 'text', lines: 3, q: 'Write the corrected line, and one test call that proves your fix works.'},
-              {part: 'Your disclosure', kind: 'text', lines: 3, q: 'Write a disclosure note for this activity: which AI tool (if any) you used, for what, and what you did yourself. If you used none, say so.'},
+              {part: 'Your disclosure', kind: 'text', min: 15, lines: 3, q: 'Write a disclosure note for this activity: which AI tool (if any) you used, for what, and what you did yourself. If you used none, say so.'},
             ],
           },
           {
@@ -476,9 +477,9 @@ const COURSES_ = {
               {kind: 'choice', q: 'XML stands for:', choices: ['Interfaces', 'Enterprise Application Integration', 'UN/EDIFACT', 'Extensible Markup Language', 'Unified Model Language']},
               {kind: 'choice', q: 'UML stands for:', choices: ['Interfaces', 'Enterprise Application Integration', 'UN/EDIFACT', 'Extensible Markup Language', 'Unified Model Language']},
               {kind: 'choice', q: '______ is an international standard for electronic data exchange in administration, economics and transportation, which includes rules and message types.', choices: ['Interfaces', 'Enterprise Application Integration', 'UN/EDIFACT', 'Extensible Markup Language', 'Unified Model Language']},
-              {part: 'III. Enumeration', kind: 'text', lines: 6, q: 'What are the 6 SI integration requirements? (one per line)'},
-              {kind: 'text', lines: 3, q: 'What are the types of information system? (one per line)'},
-              {kind: 'text', lines: 3, q: 'Give at least 3 approaches in system integration. (one per line)'},
+              {part: 'III. Enumeration', kind: 'text', min: 6, lines: 6, q: 'What are the 6 SI integration requirements? (one per line)'},
+              {kind: 'text', min: 3, lines: 3, q: 'What are the types of information system? (one per line)'},
+              {kind: 'text', min: 3, lines: 3, q: 'Give at least 3 approaches in system integration. (one per line)'},
             ],
           },
         ]},

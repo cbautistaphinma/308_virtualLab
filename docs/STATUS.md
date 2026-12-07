@@ -9,6 +9,7 @@ Set up and verified 2026-12-07 (secret CLASPRC_JSON, var SCRIPT_ID, live = @3). 
 Videos: `tools/lesson-video/` (demo-page.cjs + make.mjs + one script per activity); output to `../Lesson Videos/`, copy mp4+srt to `videos/<subject>/`, set `video:` on the lab.
 
 **Modules 2–3 built + deployed 2026-12-08** (template approved by user). Each: 3 Let's Practice + reflection + quiz, ≥1 diagram, demo video for the key practice (M2 2.2 via git-sim.html; M3 3.2 via demo-page.cjs). Keys in private file; user enters them in Modules → Key.
+Auto-grade on submit (2026-12-08): code tasks %, quiz choices (once full key is set; saving a key grades waiting quizzes), written items/reflections = completeness (30 words for long answers, 1 for pastes, per-item `min:`). gradedBy='auto', 'Auto · spot-check' pill; teacher can override/return.
 Activity pages: 1 Lesson (full width, outline, sticky head) → 2 activity (lesson drawer). Diagrams play only on screen. Buttons show spinners.
 **Next:** Modules 4–14 same template → M1 videos 1.1, 1.3 → ITE 400 syllabus.
 

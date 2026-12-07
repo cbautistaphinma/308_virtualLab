@@ -973,10 +973,10 @@ async function studentLab(labId, teacherPreview, startStep) {
     submitBtn.disabled = true; submitBtn.textContent = 'Submitting…';
     await save();
     try {
-      await api('submitLab', lab.id, payload());
+      const res = await api('submitLab', lab.id, payload());
       try { localStorage.removeItem(storeKey); } catch (e) { /* ignore */ }
       leaving = null; document.onvisibilitychange = null;
-      toast('Submitted. Your instructor will review it.');
+      toast(res && res.status === 'graded' ? 'Submitted and auto-graded: ' + res.grade + '.' : 'Submitted. Your instructor will review it.');
       LAB_CACHE.delete(lab.id); prefetchLab(lab.id);   // load the submitted lab while the grades refresh
       boot = await api('getBootstrap');
       studentLab(lab.id);
@@ -992,7 +992,7 @@ async function studentLab(labId, teacherPreview, startStep) {
   if (restored) notices.push(h('div', {class: 'notice'}, 'Restored unsaved work from this browser.'));
   if (sub && sub.feedback && (st === 'returned' || st === 'graded')) {
     notices.push(h('div', {class: 'notice' + (st === 'returned' ? ' bad' : '')},
-      h('strong', {}, st === 'graded' ? 'Grade: ' + sub.grade + ' · Instructor feedback' : 'Returned for revision · Instructor feedback'),
+      h('strong', {}, st === 'graded' ? 'Grade: ' + sub.grade + (sub.autoGraded ? ' · Auto-check' : ' · Instructor feedback') : 'Returned for revision · Instructor feedback'),
       h('pre', {}, sub.feedback)));
   } else if (st === 'graded') notices.push(h('div', {class: 'notice'}, h('strong', {}, 'Grade: ' + sub.grade)));
   if (!editable && !preview) {
@@ -1171,11 +1171,11 @@ async function teacherSubs() {
       h('thead', {}, h('tr', {}, ['Student', 'Status', 'Auto', 'Submitted', 'Grade', ''].map(t => h('th', {}, t)))),
       h('tbody', {}, students.map(s => h('tr', {},
         h('td', {}, h('strong', {}, s.name), h('br'), h('span', {class: 'muted small'}, s.email)),
-        h('td', {}, pill(s.status), s.late ? [' ', pill('late', 'Late')] : null),
+        h('td', {}, pill(s.status), s.autoGraded ? [' ', pill('auto', 'Auto · spot-check')] : null, s.late ? [' ', pill('late', 'Late')] : null),
         h('td', {}, s.auto == null ? '' : s.auto + '%'), h('td', {}, fmtDate(s.submittedAt)),
         h('td', {}, s.grade == null ? '' : s.grade),
         h('td', {}, s.status === 'none' ? '' : h('button', {type: 'button', onclick: () => teacherReview(s.email, withWork, () => go(teacherSubs))},
-          s.status === 'submitted' ? 'Grade' : 'Open'))))))));
+          s.status === 'submitted' ? 'Grade' : s.autoGraded ? 'Review' : 'Open'))))))));
 }
 
 async function teacherReview(email, queue, back) {
@@ -1211,7 +1211,7 @@ async function teacherReview(email, queue, back) {
       h('div', {class: 'row'}, nav(-1), h('span', {class: 'muted small'}, (i + 1) + ' / ' + queue.length), nav(1))),
     h('header', {class: 'pagehead tight'}, h('span', {class: 'kicker'}, lab.subject + ' · Module ' + lab.module + ' · ' + lab.subtitle),
       h('h1', {}, student.name)),
-    h('div', {class: 'row'}, compBadge(lab.component), pill(sub.status), student.late ? pill('late', 'Late') : null,
+    h('div', {class: 'row'}, compBadge(lab.component), pill(sub.status), sub.autoGraded ? pill('auto', 'Auto-graded') : null, student.late ? pill('late', 'Late') : null,
       h('span', {class: 'muted small'}, sub.submittedAt ? 'Submitted ' + fmtDate(sub.submittedAt) : 'Last saved ' + fmtDate(sub.savedAt))),
     (document.body.classList.add('focus'), h('div', {class: 'review'},
       h('section', {}, isForm ? form.el : work.el),
@@ -1368,7 +1368,7 @@ function keyEditor(lab, onSaved) {
       save.disabled = true;
       const map = {};
       picks.forEach(([n, sel]) => { if (sel.value) map[n] = sel.value; });
-      try { await api('setAnswerKey', lab.id, map); toast('Answer key saved (' + Object.keys(map).length + ' of ' + picks.length + ' items).'); if (onSaved) onSaved(Object.keys(map).length); }
+      try { const res = await api('setAnswerKey', lab.id, map); toast('Answer key saved (' + Object.keys(map).length + ' of ' + picks.length + ' items).' + (res && res.graded ? ' Auto-graded ' + res.graded + ' waiting submission(s).' : '')); if (onSaved) onSaved(Object.keys(map).length); }
       catch (e) { toast(errMsg(e), true); }
       save.disabled = false;
     };

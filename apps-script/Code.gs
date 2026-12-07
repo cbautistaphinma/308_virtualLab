@@ -306,6 +306,91 @@ function scoreForm_(lab, answers, keys) {
   return {marks, right, total, auto: total ? Math.round(right / total * 100) : ''};
 }
 
+// ---------- Auto-grading on submit ----------
+const MIN_WORDS_ = 30;
+const words_ = text => (String(text || '').match(/\S+/g) || []).length;
+const plain_ = text => String(text || '').replace(/[`*]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** Words a written answer needs: item.min, else 30 for long answers and reflections, 1 for pastes and short answers. */
+function minWords_(item, reflectionLab) {
+  if (item.min != null) return item.min;
+  if (/^paste\b/i.test(item.q)) return 1;
+  return reflectionLab || (item.lines || 0) >= 4 ? MIN_WORDS_ : 1;
+}
+
+/** Complete = enough words once any copy of the question itself is removed. */
+function complete_(answer, prompt, need) {
+  let text = plain_(answer);
+  const q = plain_(prompt);
+  if (q) text = text.split(q).join(' ');
+  return words_(text) >= Math.max(1, need);
+}
+
+/** Grade for a submission, or null when it cannot be graded yet (quiz key missing, no auto score). */
+function autoGrade_(lab, work, keys) {
+  let got = 0, max = 0, written = 0, done = 0;
+  const notes = [];
+  const reflectionLab = lab.component === 'reflection';
+  if (lab.type === 'form') {
+    const answers = parseAnswers_(work.answers);
+    const choices = lab.items.filter(item => item.kind === 'choice').length;
+    const score = scoreForm_(lab, answers, keys || {});
+    if (score.total < choices) return null;
+    got += score.right; max += score.total;
+    if (choices) notes.push(score.right + ' of ' + choices + ' multiple-choice items correct');
+    lab.items.forEach((item, i) => {
+      if (item.kind === 'choice') return;
+      written++; max++;
+      if (complete_(answers[i], item.q, item.kind === 'url' ? 1 : minWords_(item, reflectionLab))) { got++; done++; }
+    });
+  } else {
+    const auto = Number(work.auto);
+    if (work.auto === '' || work.auto == null || !Number.isFinite(auto)) return null;
+    const n = (lab.tasks || []).length || 1;
+    got += n * auto / 100; max += n;
+    notes.push(Math.round(n * auto / 100) + ' of ' + n + ' tasks passed');
+  }
+  if (lab.reflection) {
+    written++; max++;
+    if (complete_(work.reflection, lab.reflection, MIN_WORDS_)) { got++; done++; }
+  }
+  if (written) notes.push(done + ' of ' + written + ' written answers complete (longer answers need at least ' + MIN_WORDS_ + ' words)');
+  if (!max) return null;
+  return {grade: Math.round(got / max * 100), spot: written > 0,
+    feedback: 'Auto-graded: ' + notes.join('; ') + '. Your instructor may review and adjust this grade.'};
+}
+
+function applyGrade_(row, graded, when) {
+  row[S_.status] = 'graded';
+  row[S_.grade] = graded.grade;
+  row[S_.feedback] = graded.feedback;
+  row[S_.gradedAt] = when;
+  row[S_.gradedBy] = 'auto';
+}
+
+/** After a key is saved: grade quizzes that were submitted while the key was missing. */
+function gradeWaiting_(lab) {
+  const sheet = sheet_('subs');
+  const last = sheet.getLastRow();
+  if (last < 2) return 0;
+  const width = TABLES_.subs[1].length;
+  const rows = sheet.getRange(2, 1, last - 1, width).getValues();
+  const keys = keysFor_(lab.id);
+  const now = new Date();
+  let count = 0;
+  rows.forEach((row, i) => {
+    if (row[S_.lab] !== lab.id || row[S_.status] !== 'submitted') return;
+    const work = {answers: row[S_.answers], reflection: row[S_.reflection], auto: row[S_.auto]};
+    if (lab.type === 'form') row[S_.auto] = scoreForm_(lab, parseAnswers_(work.answers), keys).auto;
+    const graded = autoGrade_(lab, work, keys);
+    if (!graded) return;
+    applyGrade_(row, graded, now);
+    writeRow_(sheet, i + 2, row);
+    count++;
+  });
+  return count;
+}
+
 /** Teacher answer-key editor: {itemNumber: 'a'..} for the lab's choice items. */
 /** How many answers are set per lab (counts only; the answers stay on the server). */
 function keyCounts_() {
@@ -347,7 +432,8 @@ function setAnswerKey(labId, keys) {
   } finally {
     lock.releaseLock();
   }
-  return keysFor_(labId);
+  const graded = gradeWaiting_(lab);
+  return {keys: keysFor_(labId), graded};
 }
 
 // ---------- Submissions ----------
@@ -363,7 +449,7 @@ function subFrom_(row) {
     js: (parseAnswers_(row[S_.answers]) || {}).js || '', reflection: row[S_.reflection],
     auto: row[S_.auto] === '' ? null : Number(row[S_.auto]), savedAt: iso_(row[S_.saved]),
     submittedAt: iso_(row[S_.submitted]), grade: row[S_.grade] === '' ? null : Number(row[S_.grade]),
-    feedback: row[S_.feedback], gradedAt: iso_(row[S_.gradedAt])};
+    feedback: row[S_.feedback], gradedAt: iso_(row[S_.gradedAt]), autoGraded: row[S_.gradedBy] === 'auto'};
 }
 
 /** Summary rows without the large work cells. */
@@ -441,7 +527,9 @@ function saveWork_(labId, data, submit) {
   const lab = labById_(labId);
   if (user.subjects.indexOf(lab.subject) < 0) throw new Error('You are not enrolled in ' + lab.subject + '.');
   const work = cleanWork_(lab, data, submit);
-  if (submit && lab.type === 'form') work.auto = scoreForm_(lab, JSON.parse(work.answers), keysFor_(labId)).auto;
+  const keys = submit && lab.type === 'form' ? keysFor_(labId) : {};
+  if (submit && lab.type === 'form') work.auto = scoreForm_(lab, JSON.parse(work.answers), keys).auto;
+  const graded = submit ? autoGrade_(lab, work, keys) : null;
   const assignment = assignment_(labId);
   const apply = found => {
     const sub = found && found.sub;
@@ -456,6 +544,7 @@ function saveWork_(labId, data, submit) {
     ['html', 'css', 'answers', 'reflection', 'auto'].forEach(k => { row[S_[k]] = work[k]; });
     row[S_.saved] = now;
     if (submit) { row[S_.status] = 'submitted'; row[S_.submitted] = now; }
+    if (graded) applyGrade_(row, graded, now);
     return row;
   };
   let found = findSub_(user.email, labId);
@@ -477,7 +566,7 @@ function saveWork_(labId, data, submit) {
     }
   }
   const sub = subFrom_(row);
-  return {status: sub.status, savedAt: sub.savedAt, submittedAt: sub.submittedAt,
+  return {status: sub.status, grade: sub.grade, savedAt: sub.savedAt, submittedAt: sub.submittedAt,
     late: isLate_(row[S_.submitted], assignment && assignment.due)};
 }
 
@@ -566,6 +655,7 @@ function teacherOverview(labId) {
     const sub = subs.find(x => norm_(x.email) === s.email) || null;
     return {email: s.email, name: s.name, status: sub ? sub.status : 'none', auto: sub ? sub.auto : null,
       savedAt: sub ? sub.savedAt : '', submittedAt: sub ? sub.submittedAt : '', grade: sub ? sub.grade : null,
+      autoGraded: Boolean(sub && sub.autoGraded),
       late: Boolean(sub && isLate_(sub.submittedAt && new Date(sub.submittedAt), assignment && assignment.due))};
   }).sort((a, b) => a.name.localeCompare(b.name));
   return {assignment, students};

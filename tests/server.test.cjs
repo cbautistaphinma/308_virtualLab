@@ -151,8 +151,9 @@ test('answer key editor keeps other labs, validates letters, skips written items
   app.sheet_ = () => sheet;
   app.rows_ = () => stored;
   app.LockService = {getScriptLock: () => ({waitLock() {}, releaseLock() {}})};
-  const keys = app.setAnswerKey('ite400-day7', {1: 'C', 16: 'e', 21: 'a'});
-  assert.deepEqual({...keys}, {1: 'c', 16: 'e'});
+  const saved = app.setAnswerKey('ite400-day7', {1: 'C', 16: 'e', 21: 'a'});
+  assert.deepEqual({...saved.keys}, {1: 'c', 16: 'e'});
+  assert.equal(saved.graded, 0);
   assert.deepEqual(stored.map(r => [...r]), [['other-lab', 1, 'a'], ['ite400-day7', 1, 'c'], ['ite400-day7', 16, 'e']]);
   assert.throws(() => app.setAnswerKey('ite400-day7', {1: 'e'}), /Item 1/);
   assert.throws(() => app.setAnswerKey('ite308-sas5', {}), /Only quizzes/);
@@ -211,4 +212,29 @@ test('link answers must be https and code labs keep script.js', () => {
   const js = {type: 'code', files: ['html', 'js']};
   assert.equal(JSON.parse(app.cleanWork_(js, {html: '<p>', js: 'console.log(1)'}, false).answers).js, 'console.log(1)');
   assert.equal(app.subFrom_(['k', 'e', 'l', 's', 'draft', '<p>', '', '{"js":"x()"}', '', '', '', '', '', '', '', '']).js, 'x()');
+});
+
+test('auto-grade: tasks, quiz key, written completeness', () => {
+  const lab = id => app.LABS_.find(l => l.id === id);
+  const code = lab('ite308-m3-practice2');
+  const long = Array(30).fill('word').join(' ');
+  const g = app.autoGrade_(code, {auto: 100, reflection: long}, {});
+  assert.equal(g.grade, 100);
+  assert.equal(app.autoGrade_(code, {auto: 100, reflection: 'too short'}, {}).grade, Math.round(7 / 8 * 100));
+  assert.equal(app.autoGrade_(code, {auto: '', reflection: long}, {}), null, 'no auto score → teacher grades');
+  const quiz = lab('ite308-m3-quiz');
+  const answers = JSON.stringify(quiz.items.map(() => 0));
+  assert.equal(app.autoGrade_(quiz, {answers}, {1: 'a'}), null, 'incomplete key waits');
+  const keys = {}; quiz.items.forEach((_, i) => { keys[i + 1] = i < 5 ? 'a' : 'b'; });
+  assert.equal(app.autoGrade_(quiz, {answers}, keys).grade, 50);
+  const refl = lab('ite308-m3-reflection');
+  const copied = JSON.stringify(refl.items.map(it => it.q));
+  assert.equal(app.autoGrade_(refl, {answers: copied}, {}).grade, 0, 'question pasted back earns nothing');
+  const good = JSON.stringify(refl.items.map(() => long));
+  const r = app.autoGrade_(refl, {answers: good}, {});
+  assert.equal(r.grade, 100);
+  assert.ok(r.spot);
+  const m2 = lab('ite308-m2-practice1');
+  const paste = m2.items.findIndex(it => /^Paste/.test(it.q));
+  assert.equal(app.minWords_(m2.items[paste], false), 1, 'pastes need only an answer');
 });
