@@ -368,21 +368,30 @@ function applyGrade_(row, graded, when) {
   row[S_.gradedBy] = 'auto';
 }
 
-/** After a key is saved: grade quizzes that were submitted while the key was missing. */
+/** Grade submissions still waiting (key added later, or submitted before auto-grading). Only one lab when given. */
 function gradeWaiting_(lab) {
   const sheet = sheet_('subs');
   const last = sheet.getLastRow();
   if (last < 2) return 0;
   const width = TABLES_.subs[1].length;
   const rows = sheet.getRange(2, 1, last - 1, width).getValues();
-  const keys = keysFor_(lab.id);
+  const keyRows = rows_('keys');
+  const keyCache = {};
+  const keysOf = id => keyCache[id] || (keyCache[id] = (() => {
+    const k = {};
+    keyRows.filter(r => String(r[0]).trim() === id).forEach(r => { k[Number(r[1])] = norm_(r[2]); });
+    return k;
+  })());
   const now = new Date();
   let count = 0;
   rows.forEach((row, i) => {
-    if (row[S_.lab] !== lab.id || row[S_.status] !== 'submitted') return;
+    if (row[S_.status] !== 'submitted' || (lab && row[S_.lab] !== lab.id)) return;
+    let one;
+    try { one = lab || labById_(row[S_.lab]); } catch (e) { return; }
+    const keys = keysOf(one.id);
     const work = {answers: row[S_.answers], reflection: row[S_.reflection], auto: row[S_.auto]};
-    if (lab.type === 'form') row[S_.auto] = scoreForm_(lab, parseAnswers_(work.answers), keys).auto;
-    const graded = autoGrade_(lab, work, keys);
+    if (one.type === 'form') row[S_.auto] = scoreForm_(one, parseAnswers_(work.answers), keys).auto;
+    const graded = autoGrade_(one, work, keys);
     if (!graded) return;
     applyGrade_(row, graded, now);
     writeRow_(sheet, i + 2, row);
@@ -639,6 +648,10 @@ function subjectList_(students) {
 }
 
 function teacherBoot_(user) {
+  const cache = CacheService.getScriptCache();
+  if (!cache.get('graded-waiting')) {
+    try { gradeWaiting_(null); cache.put('graded-waiting', '1', 300); } catch (e) { /* never block the teacher page */ }
+  }
   const media = {};
   rows_('media').forEach(r => { media[String(r[0]).trim()] = String(r[1]); });
   return {user, labs: LABS_.map(labSummary_), subjects: subjectList_(students_()),

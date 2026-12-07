@@ -238,3 +238,21 @@ test('auto-grade: tasks, quiz key, written completeness', () => {
   const paste = m2.items.findIndex(it => /^Paste/.test(it.q));
   assert.equal(app.minWords_(m2.items[paste], false), 1, 'pastes need only an answer');
 });
+
+test('waiting quizzes are graded once the key is in the sheet', () => {
+  const quiz = app.LABS_.find(l => l.id === 'ite308-m3-quiz');
+  const width = app.TABLES_.subs[1].length;
+  const row = Array(width).fill('');
+  row[app.S_.email] = 's@x'; row[app.S_.lab] = quiz.id; row[app.S_.status] = 'submitted';
+  row[app.S_.answers] = JSON.stringify(quiz.items.map(() => 0));
+  const other = row.slice(); other[app.S_.lab] = 'ite308-m3-quiz'; other[app.S_.status] = 'draft';
+  const rows = [row, other];
+  const written = [];
+  app.sheet_ = () => ({getLastRow: () => rows.length + 1, getRange: () => ({getValues: () => rows,
+    setValues: v => written.push(v[0])})});
+  app.rows_ = () => quiz.items.map((_, i) => [quiz.id, i + 1, 'a']);
+  assert.equal(app.gradeWaiting_(null), 1);
+  assert.equal(written[0][app.S_.status], 'graded');
+  assert.equal(written[0][app.S_.grade], 100);
+  assert.equal(written[0][app.S_.gradedBy], 'auto');
+});
