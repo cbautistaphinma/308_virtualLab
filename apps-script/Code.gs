@@ -474,6 +474,15 @@ function bootstrap_(user) {
 
 function getBootstrap() { return bootstrap_(currentUser_()); }
 
+/** Teacher only: the student screens for one subject, as a student with no work yet. The client saves nothing. */
+function getStudentView(subject) {
+  const user = currentUser_();
+  if (user.role !== 'teacher') throw new Error('Only instructors can open the student view.');
+  const view = bootstrap_({email: 'student-view@preview', role: 'student', name: 'Student view', subjects: [String(subject)], preview: true});
+  view.checkin = [];
+  return view;
+}
+
 function openLab(labId) {
   const user = currentUser_();
   const lab = labById_(labId);

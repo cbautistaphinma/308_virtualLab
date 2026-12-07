@@ -14,8 +14,17 @@ function h(tag, attrs, ...kids) {
   for (const kid of kids.flat(9)) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : String(kid));
   return el;
 }
-const api = (name, ...args) => new Promise((ok, fail) =>
-  google.script.run.withSuccessHandler(ok).withFailureHandler(fail)[name](...args));
+// In the teacher's student view, student writes are simulated: nothing reaches the sheet.
+const PREVIEW_FAKE = {saveDraft: () => ({savedAt: new Date().toISOString()}), submitLab: () => ({ok: true}), checkIn: () => ({}), ping: () => ({checkin: []})};
+const api = (name, ...args) => boot && boot.user && boot.user.preview && PREVIEW_FAKE[name]
+  ? new Promise(ok => setTimeout(() => ok(PREVIEW_FAKE[name](...args)), 150))
+  : new Promise((ok, fail) => google.script.run.withSuccessHandler(ok).withFailureHandler(fail)[name](...args));
+let teacherBoot = null;
+async function enterStudentView() {
+  try { const v = await api('getStudentView', S.subject); teacherBoot = boot; boot = v; S.page = ''; route('course'); toast('Student view: nothing you do here is saved.'); }
+  catch (e) { toast(errMsg(e), true); }
+}
+function exitStudentView() { if (!teacherBoot) return; boot = teacherBoot; teacherBoot = null; S.page = ''; route('live'); }
 const errMsg = e => (e && e.message) || String(e);
 let boot = BOOT;
 let leaving = null;   // async flush for the current view
@@ -478,6 +487,7 @@ const ICONS = {
   server: '<rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01M6 17h.01"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
 };
 function icon(name) {
@@ -507,7 +517,10 @@ function drawShell() {
       route(S.page);
     })) : h('div', {class: 'subj one'}, S.subject),
     h('nav', {}, h('span', {class: 'navlabel'}, u.role === 'teacher' ? 'Teach' : 'Learn'), items.map(([id, text]) => h('button', {type: 'button', class: 'navlink' + (id === S.page ? ' on' : ''),
-      'aria-current': id === S.page ? 'page' : null, title: text, onclick: () => route(id)}, icon(id), h('span', {}, text)))),
+      'aria-current': id === S.page ? 'page' : null, title: text, onclick: () => route(id)}, icon(id), h('span', {}, text))),
+      u.role === 'teacher' ? h('button', {type: 'button', class: 'navlink', title: 'See the student screens for ' + S.subject + ' (nothing is saved)', onclick: enterStudentView}, icon('eye'), h('span', {}, 'View as student')) : null),
+    u.preview ? h('div', {class: 'preview-bar', role: 'status'}, icon('eye'), h('span', {}, 'Student view · nothing is saved'),
+      h('button', {type: 'button', class: 'sm', onclick: exitStudentView}, 'Back to instructor')) : null,
     h('div', {class: 'me'}, h('span', {class: 'avatar'}, initials(u.name)), h('span', {class: 'me-text'}, h('strong', {}, u.name), h('span', {}, u.email)),
       h('a', {class: 'signout', href: 'https://accounts.google.com/Logout', target: '_top', title: 'Sign out of Google (do this on shared lab computers)', 'aria-label': 'Sign out'}, icon('logout'))));
 }
@@ -618,7 +631,8 @@ async function studentLab(labId, teacherPreview) {
   view(h('p', {class: 'muted'}, 'Opening…'));
   let data;
   try { data = await api('openLab', labId); } catch (e) { view(h('div', {class: 'notice bad'}, errMsg(e))); return; }
-  const {lab, sub, assignment, video, preview, marks} = data;
+  const {lab, sub, assignment, video, marks} = data;
+  const preview = data.preview && !boot.user.preview;   // the teacher's student view behaves like a real student
   const editable = data.editable;
   const isForm = lab.type === 'form';
   if (!preview) presence.lab(lab.id);
