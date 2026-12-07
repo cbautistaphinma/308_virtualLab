@@ -27,7 +27,7 @@ jobs:
           python3 - <<'PY'
           import html, os, pathlib, re
           url = os.environ['APPS_SCRIPT_URL'].strip()
-          if not re.fullmatch(r'https://script\.google\.com/(?:a/[^/]+/)?macros/s/[A-Za-z0-9_-]+/exec', url):
+          if not re.fullmatch(r'https://script\.google\.com/(?:a/[^/]+/macros|macros|a/macros/[^/]+)/s/[A-Za-z0-9_-]+/exec', url):
               raise SystemExit('Set the APPS_SCRIPT_URL repository variable to the deployed Apps Script /exec URL')
           pathlib.Path('site').mkdir()
           page = pathlib.Path('web/index.html').read_text().replace('__APPS_SCRIPT_URL__', html.escape(url, quote=True))
