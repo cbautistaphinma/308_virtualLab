@@ -395,40 +395,81 @@ const DIAGRAMS = {
     },
   },
 };
+// Diagrams play only while they are on screen: scrolling away pauses, scrolling back resumes, and only one plays at
+// a time. Pause/Play, Back/Next and Replay are always available; a student's Pause is respected until they press Play.
+let playingDiagram = null;
+const DG_SEEN = new Set();   // diagrams at least 60% on screen
+let dgPickTimer = null;
+function pickDiagram() {
+  clearTimeout(dgPickTimer);
+  dgPickTimer = setTimeout(() => {
+    const mid = innerHeight / 2;
+    const best = [...DG_SEEN].filter(c => c.el.isConnected && c.wants()).sort((x, y) => {
+      const dx = Math.abs(x.el.getBoundingClientRect().top + x.el.offsetHeight / 2 - mid);
+      const dy = Math.abs(y.el.getBoundingClientRect().top + y.el.offsetHeight / 2 - mid);
+      return dx - dy;
+    })[0];
+    if (playingDiagram && playingDiagram !== best && !playingDiagram.big) playingDiagram.pause();
+    if (best && !best.playing()) best.run(false);
+  }, 350);
+}
+addEventListener('scroll', () => { if (DG_SEEN.size) pickDiagram(); }, {passive: true});
 function diagram(name, big) {
   const d = DIAGRAMS[name];
   if (!d) return null;
   const stage = d.build();
   const cap = h('p', {class: 'dg-cap', 'aria-live': 'polite'});
   const count = h('span', {class: 'dg-count'});
-  let i = 0, timer = null, played = false, touched = false;
+  let i = 0, timer = null, visible = false, userPaused = false, started = false;
   const prev = h('button', {type: 'button', class: 'ghost sm', 'aria-label': 'Previous step'}, '‹');
   const next = h('button', {type: 'button', class: 'ghost sm', 'aria-label': 'Next step'}, '›');
+  const toggle = h('button', {type: 'button', class: 'ghost sm dg-play'});
+  const last = () => i >= d.steps.length - 1;
+  const label = () => {
+    const on = Boolean(timer);
+    toggle.textContent = on ? '❚❚ Pause' : last() && started ? '▶ Play again' : '▶ Play';
+    toggle.setAttribute('aria-pressed', String(on));
+    el.classList.toggle('playing', on);
+  };
   const show = n => {
     i = Math.max(0, Math.min(d.steps.length - 1, n));
     d.apply(stage, d.steps[i]);
     cap.replaceChildren(...rich(d.steps[i].text).flat(9));
     count.textContent = 'Step ' + (i + 1) + ' of ' + d.steps.length;
-    prev.disabled = i === 0; next.disabled = i === d.steps.length - 1;
+    prev.disabled = i === 0; next.disabled = last();
   };
-  const stop = () => { clearInterval(timer); timer = null; };
-  const play = () => {
-    stop(); show(0);
-    if (reduceMotion()) return;
-    timer = setInterval(() => { if (!el.isConnected || i >= d.steps.length - 1) { stop(); return; } show(i + 1); }, 3200);
+  const pause = () => { clearInterval(timer); timer = null; if (playingDiagram === ctl) playingDiagram = null; label(); };
+  const run = fromStart => {
+    if (playingDiagram && playingDiagram !== ctl) playingDiagram.pause();
+    clearInterval(timer);
+    if (fromStart || last()) show(0);
+    started = true; playingDiagram = ctl;
+    timer = setInterval(() => {
+      if (!el.isConnected) { pause(); return; }
+      if (last()) { pause(); return; }
+      show(i + 1); if (last()) setTimeout(pause, 2400);
+    }, 3200);
+    label();
   };
-  prev.onclick = () => { touched = true; stop(); show(i - 1); };
-  next.onclick = () => { touched = true; stop(); show(i + 1); };
+  const ctl = {pause, big, playing: () => Boolean(timer), run: f => run(f), wants: () => !userPaused && !reduceMotion() && !(started && last())};
+  prev.onclick = () => { userPaused = true; pause(); show(i - 1); label(); };
+  next.onclick = () => { userPaused = true; pause(); show(i + 1); label(); };
+  toggle.onclick = () => { if (timer) { userPaused = true; pause(); } else { userPaused = false; run(false); } };
+  const replay = h('button', {type: 'button', class: 'ghost sm', onclick: () => { userPaused = false; run(true); }}, '↻ Replay');
   const el = h('figure', {class: 'dg' + (big ? ' big' : '')},
-    big ? null : h('div', {class: 'dg-head'}, h('strong', {}, d.title), h('button', {type: 'button', class: 'ghost sm', title: 'Open larger', onclick: () => { stop(); openDialog(d.title, diagram(name, true)); }}, 'Expand')),
+    big ? null : h('div', {class: 'dg-head'}, h('strong', {}, d.title), h('button', {type: 'button', class: 'ghost sm', title: 'Open larger', onclick: () => { pause(); openDialog(d.title, diagram(name, true)); }}, 'Expand')),
     stage, cap,
-    h('div', {class: 'dg-ctl'}, prev, count, next, h('button', {type: 'button', class: 'ghost sm', onclick: play}, '↻ Replay')));
-  show(0);
+    h('div', {class: 'dg-ctl'}, prev, count, next, toggle, replay));
+  show(0); label();
+  if (big) { if (!reduceMotion()) setTimeout(() => run(true), 300); return el; }
+  ctl.el = el;
   if ('IntersectionObserver' in window) {
-    const io = new IntersectionObserver(es => {
-      if (!played && es.some(e => e.isIntersecting)) { played = true; io.disconnect(); setTimeout(() => { if (!touched) play(); }, 400); }
-    }, {threshold: 0.4});
-    io.observe(el);
+    // the on-screen diagram nearest the middle plays (unless paused by the student or already finished); others wait
+    new IntersectionObserver(es => es.forEach(e => {
+      visible = e.isIntersecting;
+      if (visible) DG_SEEN.add(ctl); else { DG_SEEN.delete(ctl); if (timer) pause(); }
+      pickDiagram();
+    }), {threshold: 0.6}).observe(el);
   }
   return el;
 }
