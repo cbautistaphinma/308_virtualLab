@@ -323,45 +323,51 @@ function drawCheckin() {
   h('div', {class: 'row nowrap'}, code, btn)));
 }
 function gradeCard(g) {
-  const bar = (label, v) => h('div', {class: 'gbar'}, h('div', {class: 'row spread'}, h('span', {}, label), h('strong', {}, fmtPct(v))),
-    h('div', {class: 'meter'}, h('i', {style: 'width:' + (v || 0) + '%'}), h('b', {style: 'left:' + boot.passing + '%', title: 'Passing ' + boot.passing + '%'})));
-  const st = g.status === 'on-track' ? pill('graded', 'On track') : g.status === 'at-risk' ? pill('returned', 'At risk') : pill('none', 'No grades yet');
-  return h('section', {class: 'panel gradecard'},
-    h('div', {class: 'gc-main'}, h('span', {class: 'kicker'}, 'Current grade'), h('div', {class: 'big'}, fmtPct(g.final)), st,
-      h('p', {class: 'muted small'}, 'Pass with ' + boot.passing + '% overall and ' + boot.passing + '% in Mastery. Updates as work is graded.')),
-    h('div', {class: 'gc-bars'}, bar('Effortful Learning · 55%', g.effortful), bar('Mastery · 45%', g.mastery),
-      h('div', {class: 'comps'}, ['start', 'practice', 'reflection', 'quiz', 'project'].map(k =>
-        h('div', {}, h('span', {}, compName(k), h('em', {}, ' ' + boot.weights[k] + '%')), h('strong', {}, k === 'start' && g.held
-          ? g.attended + '/' + g.held : fmtPct((g.components || {})[k])))))));
+  const p = boot.passing;
+  const keys = ['start', 'practice', 'reflection', 'quiz', 'project'];
+  const fig = v => h('span', {class: 'fig' + (v != null && v < p ? ' low' : '')}, v == null ? '—' : (Math.round(v * 10) / 10).toFixed(1));
+  const sep = () => h('span', {class: 'sep'}, '·');
+  const status = g.status === 'on-track' ? 'On track to pass.' : g.status === 'at-risk' ? 'Below ' + p + ', at risk.' : 'No graded work yet.';
+  return h('section', {class: 'standing'},
+    h('p', {class: 'standing-line'}, h('span', {class: 'lbl'}, 'Grade'), fig(g.final), sep(),
+      h('span', {class: 'lbl'}, 'Effortful'), fig(g.effortful), sep(),
+      h('span', {class: 'lbl'}, 'Mastery'), fig(g.mastery), g.mastery != null && g.mastery < p ? h('span', {class: 'note'}, '(needs ' + p + ')') : null),
+    h('p', {class: 'muted small'}, status + ' Passing is ' + p + ' overall and ' + p + ' in Mastery. Updates as work is graded.'),
+    h('div', {class: 'tablewrap plain'}, h('table', {class: 'comps'},
+      h('thead', {}, h('tr', {}, keys.map(k => h('th', {class: 'num'}, compName(k), h('span', {class: 'w'}, boot.weights[k] + '%'))))),
+      h('tbody', {}, h('tr', {}, keys.map(k => h('td', {class: 'num' + ((g.components || {})[k] != null && g.components[k] < p ? ' low' : '')},
+        k === 'start' && g.held ? g.attended + ' / ' + g.held : fmtPct((g.components || {})[k]))))))));
 }
 function myLabs() { return boot.labs.filter(l => l.subject === S.subject); }
 function actRow(l) {
   const status = l.sub ? l.sub.status : 'none';
   const open = l.assignment && l.assignment.open;
+  const parts = l.subtitle.split(/\s*·\s*/);
   return h('button', {type: 'button', class: 'act', onclick: () => go(() => studentLab(l.id))},
-    compBadge(l.component), h('span', {class: 'act-name'}, l.subtitle),
-    h('span', {class: 'act-meta'}, pill(status), l.late ? pill('late', 'Late') : null,
-      status === 'graded' ? h('strong', {}, l.sub.grade) : h('span', {class: 'muted small'}, open ? fmtDue(l.assignment.due) : 'Closed')));
+    h('span', {class: 'act-comp c-' + l.component}, parts[1] ? parts[0] : compName(l.component)), h('span', {class: 'act-name'}, parts[1] || parts[0]),
+    h('span', {class: 'act-status'}, pill(status), l.late ? [' ', pill('late', 'Late')] : null),
+    h('span', {class: 'act-end'}, status === 'graded' ? l.sub.grade : open ? fmtDue(l.assignment.due).replace('No due date', '') : 'closed'));
 }
 function studentCourse() {
   const c = course();
   const labs = myLabs();
   const resume = labs.filter(l => l.sub && (l.sub.status === 'draft' || l.sub.status === 'returned') && l.assignment && l.assignment.open)[0];
-  const mods = c.modules.map(m => {
+  const toc = c.modules.map(m => {
     const mine = labs.filter(l => l.module === m.n);
     const done = mine.filter(l => l.sub && (l.sub.status === 'submitted' || l.sub.status === 'graded')).length;
-    return h('button', {type: 'button', class: 'mod' + (mine.length ? '' : ' locked'), onclick: () => go(() => studentModule(m.n))},
-      h('span', {class: 'mod-n'}, m.n),
-      h('span', {class: 'mod-body'}, h('strong', {}, m.title),
-        mine.length ? h('span', {class: 'meter thin'}, h('i', {style: 'width:' + Math.round(done / mine.length * 100) + '%'})) : null,
-        h('span', {class: 'muted small'}, mine.length ? done + ' of ' + mine.length + ' done' : 'Not open yet')));
+    return h('li', {class: 'toc-mod' + (mine.length ? '' : ' locked')},
+      h('button', {type: 'button', class: 'toc-row', onclick: () => go(() => studentModule(m.n))},
+        h('span', {class: 'toc-n'}, String(m.n).padStart(2, '0')), h('span', {class: 'toc-title'}, m.title), h('span', {class: 'leader'}),
+        h('span', {class: 'toc-meta'}, mine.length ? done + ' / ' + mine.length + ' done' : 'not open')),
+      mine.length ? h('ol', {class: 'toc-acts'}, mine.map(l => h('li', {}, actRow(l)))) : null);
   });
   view(h('div', {id: 'checkin'}),
     h('header', {class: 'pagehead'}, h('span', {class: 'kicker'}, S.subject), h('h1', {}, c.title)),
     gradeCard((boot.grades || {})[S.subject] || {components: {}}),
-    resume ? h('section', {class: 'panel resume'}, h('span', {class: 'kicker'}, 'Continue where you left off'), actRow(resume)) : null,
-    h('h2', {class: 'section'}, 'Modules'),
-    h('div', {class: 'mods'}, mods));
+    resume ? h('p', {class: 'resume'}, h('span', {class: 'lbl'}, 'Continue'),
+      h('button', {type: 'button', class: 'link', onclick: () => go(() => studentLab(resume.id))}, resume.subtitle + ' →')) : null,
+    h('h2', {class: 'section'}, 'Contents'),
+    h('ol', {class: 'toc'}, toc));
   drawCheckin();
 }
 function studentModule(n) {
