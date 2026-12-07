@@ -422,4 +422,13 @@ nav.crumbs+.pagehead{margin-top:6px}
 .drawer-head{padding:12px 18px;border-bottom:1px solid var(--border)}.drawer-body{overflow:auto;padding:16px 20px;font-size:15px;line-height:1.65}
 @media(prefers-reduced-motion:reduce){.drawer{transition:none}}
 @media(max-width:1000px){.learn{grid-template-columns:1fr}.toc-side{display:none}.reading{font-size:15px}}
+
+/* activity header stays fixed; only the content scrolls */
+.labhead{position:sticky;top:0;z-index:20;background:var(--background);margin:-24px -20px 0;padding:18px 20px 0;box-shadow:0 1px 0 var(--border)}
+.labhead .stepbar{margin-bottom:12px}
+.labhead + *{margin-top:16px}
+.toc-side{top:calc(var(--labhead, 140px) + 16px);max-height:calc(100vh - var(--labhead, 140px) - 32px);overflow-y:auto}
+.lab .side{top:calc(var(--labhead, 140px) + 16px);max-height:calc(100vh - var(--labhead, 140px) - 32px)}
+.lesson.read section{scroll-margin-top:calc(var(--labhead, 140px) + 16px)}
+@media(max-width:800px){.labhead{position:static;box-shadow:none}}
 </style>

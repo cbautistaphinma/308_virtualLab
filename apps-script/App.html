@@ -910,16 +910,17 @@ async function studentLab(labId, teacherPreview, startStep) {
   }
   document.body.classList.add('focus');
   const layoutRoot = h('div', {}, stepTabs);
-  view(
+  const labHead = h('div', {class: 'labhead'},
     h('div', {class: 'row spread'}, h('div', {class: 'row'}, crumbs(teacherPreview
         ? [['Modules', () => route('mods')], ['Module ' + lab.module, () => route('mods')], [short]]
         : [['My course', () => route('course')], ['Module ' + lab.module, () => go(() => studentModule(lab.module))], [short]])),
       h('span', {class: 'row'}, compBadge(lab.component), pill(st), assignment ? h('span', {class: 'muted small'}, assignment.open ? fmtDue(assignment.due) : 'Closed') : null)),
     h('header', {class: 'pagehead tight'}, h('h1', {}, lab.subtitle)),
     h('div', {class: 'row spread stepbar'}, layoutRoot, h('div', {class: 'row'}, lessonBtn,
-      video ? h('button', {type: 'button', class: 'demo-btn', onclick: () => openDialog('Demonstration · ' + lab.subtitle, videoFrame(video), true)}, icon('play'), 'Watch demo') : null)),
-    notices,
-    body);
+      video ? h('button', {type: 'button', class: 'demo-btn', onclick: () => openDialog('Demonstration · ' + lab.subtitle, videoFrame(video), true)}, icon('play'), 'Watch demo') : null)));
+  // the title and step tabs stay put while the lesson or activity scrolls under them
+  if ('ResizeObserver' in window) new ResizeObserver(() => document.documentElement.style.setProperty('--labhead', labHead.offsetHeight + 'px')).observe(labHead);
+  view(labHead, notices, body);
   setStep(step, false);
 }
 /** The lesson as a readable article plus a clickable outline. */
