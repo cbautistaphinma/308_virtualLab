@@ -172,7 +172,8 @@ function checkerScript(lab, n) {
     'if(c.type==="text")return els(c.sel).some(function(e){return re(c.match).test(e.textContent)});' +
     'if(c.type==="style")return els(c.sel).some(function(e){return re(c.match).test(getComputedStyle(e)[c.prop])});' +
     'if(c.type==="console")return (window.__labLogs||[]).some(function(t){return re(c.match).test(t)});' +
-    'if(c.type==="click"){var b=els(c.sel)[0];if(!b)return false;b.click();return els(c.then.sel).some(function(e){return re(c.then.match).test(e.textContent)})}' +
+    'if(c.type==="click"){var b=els(c.sel)[0];if(!b)return false;b.click();return c.then.type?chk(c.then):els(c.then.sel).some(function(e){return re(c.then.match).test(e.textContent)})}' +
+    'if(c.type==="input"){var f=els(c.sel)[0];if(!f)return false;f.value=c.value;f.dispatchEvent(new Event("input",{bubbles:true}));f.dispatchEvent(new Event("change",{bubbles:true}));return c.then?chk(c.then):true}' +
     'return null}' +
     'function run(){var r=T.map(function(cs){return cs.map(function(c){try{return chk(c)}catch(e){return false}})});parent.postMessage({__lab:N,checks:r},"*")}' +
     'function go(){setTimeout(run,' + (lab.react ? 1200 : 300) + ')}if(document.readyState==="complete")go();else window.addEventListener("load",go);})();<\/script>';
@@ -189,9 +190,16 @@ function compose(lab, files, n, withChecks) {
       () => '<style>' + (files.css || '').replace(/<\/style/gi, '<\\/style') + '</style>');
   }
   if (fl.includes('js')) {
-    html = html.replace(/<script\b[^>]*src\s*=\s*["']?script\.js["']?[^>]*>\s*<\/script>/i,
-      () => '<script' + (lab.react ? ' type="text/babel" data-presets="react"' : '') + '>' +
-        (files.js || '').replace(/<\/script/gi, '<\\/script') + '<\/script>');
+    // Inline scripts ignore `defer`, so a deferred script.js is moved to the end of <body> (same effect: the DOM is ready).
+    let deferred = '';
+    html = html.replace(/<script\b[^>]*src\s*=\s*["']?script\.js["']?[^>]*>\s*<\/script>/i, tag => {
+      const inline = '<script' + (lab.react ? ' type="text/babel" data-presets="react"' : '') + '>' +
+        (files.js || '').replace(/<\/script/gi, '<\\/script') + '<\/script>';
+      if (!/\bdefer\b/i.test(tag) || lab.react) return inline;
+      deferred = inline;
+      return '';
+    });
+    if (deferred) html = /<\/body>/i.test(html) ? html.replace(/<\/body>/i, () => deferred + '</body>') : html + deferred;
   }
   const head = CSP + hookScript(n) + (lab.react ? REACT_CDN.map(u => '<script src="' + u + '"><\/script>').join('') : '');
   const doctype = html.match(/^\s*<!doctype[^>]*>/i);
@@ -476,6 +484,102 @@ const DIAGRAMS = {
       scr.style.width = st.w + '%';
       stage.querySelector('.dg-bp-grid').style.gridTemplateColumns = 'repeat(' + st.cols + ', 1fr)';
       stage.querySelector('.dg-bp-w').textContent = st.label;
+    },
+  },
+  'page-lifecycle': {
+    title: 'From the address bar to pixels',
+    build() {
+      const st = [['dns', 'DNS', 'name → IP address'], ['tcp', 'Connect', 'TCP + TLS handshake'], ['req', 'Request', 'GET / HTTP/2'],
+        ['res', 'Response', '200 OK + HTML bytes'], ['dom', 'Parse HTML', 'builds the DOM'], ['css', 'Parse CSS', 'builds the CSSOM'],
+        ['js', 'Run JavaScript', 'can change the DOM'], ['lay', 'Layout', 'sizes and positions'], ['paint', 'Paint', 'pixels on screen']];
+      return h('div', {class: 'dg-life'}, h('div', {class: 'dg-life-row'}, st.map(([k, t, d], i) => h('div', {class: 'dg-life-st', 'data-k': k},
+        h('b', {}, i + 1), h('strong', {}, t), h('span', {}, d)))), h('div', {class: 'dg-life-ev'}, h('span', {'data-k': 'dcl'}, 'DOMContentLoaded'), h('span', {'data-k': 'load'}, 'load')));
+    },
+    steps: [
+      {text: 'You type `clinic.example` and press Enter. Nine things happen before you see anything, usually in under two seconds.', upto: -1},
+      {text: '**DNS** turns the name into an IP address, like looking up a phone number in a contact list.', upto: 0},
+      {text: 'The browser **connects** to that server. For `https://` it also does the **TLS handshake** you studied in Module 1.', upto: 1},
+      {text: 'It sends an **HTTP request**: `GET /` for the home page.', upto: 2},
+      {text: 'The server answers `200 OK`, and the **HTML** starts streaming in, byte by byte.', upto: 3},
+      {text: 'The browser **parses** the HTML from top to bottom into a tree of objects: the **DOM** (Document Object Model).', upto: 4},
+      {text: 'CSS files are parsed into the **CSSOM**. The page is not drawn until the CSS is ready, so big CSS files delay the first paint.', upto: 5},
+      {text: 'A plain `<script>` **stops** HTML parsing until it downloads and runs. `defer` lets parsing finish first, then runs the script.', upto: 6, ev: 'dcl'},
+      {text: 'When the DOM is complete, the browser fires **DOMContentLoaded**. Your script can now safely find every element.', upto: 6, ev: 'dcl'},
+      {text: '**Layout** works out the size and position of every box, then **Paint** turns them into pixels. When images finish too, **load** fires.', upto: 8, ev: 'load'},
+      {text: 'From now on, every change your JavaScript makes to the DOM repeats **layout and paint** for that part of the page. That is how pages become dynamic.', upto: 8, ev: 'load', loop: true},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-life-st').forEach((el, i) => {
+        el.classList.toggle('past', i < st.upto); el.classList.toggle('on', i === st.upto || Boolean(st.loop && i >= 6));
+      });
+      stage.querySelectorAll('.dg-life-ev span').forEach(el => el.classList.toggle('on', st.ev === el.dataset.k || (st.ev === 'load' && el.dataset.k === 'dcl')));
+    },
+  },
+  'dom-tree': {
+    title: 'JavaScript changes the DOM, the page updates',
+    build() {
+      const node = (k, tag, depth, text) => h('div', {class: 'dg-dom-n', 'data-k': k, style: 'margin-left:' + depth * 18 + 'px'},
+        h('code', {}, tag), text ? h('span', {class: 'dg-dom-t'}, text) : null);
+      return h('div', {class: 'dg-dom'},
+        h('div', {class: 'dg-dom-tree'}, node('doc', 'document', 0), node('html', 'html', 1), node('body', 'body', 2),
+          node('h1', 'h1', 3, 'Now serving'), node('num', 'p#serving', 3, 'A-001'), node('btn', 'button#next', 3, 'Call next'),
+          node('ul', 'ul#queue', 3), node('li1', 'li', 4, 'Ana'), node('li2', 'li', 4, 'Ben'), node('li3', 'li', 4, 'Carla')),
+        h('div', {class: 'dg-dom-side'}, h('div', {class: 'dg-dom-page'}, h('b', {}, 'Now serving'), h('p', {class: 'dg-dom-num'}, 'A-001'),
+          h('span', {class: 'dg-dom-btn'}, 'Call next'), h('ol', {}, h('li', {'data-k': 'li1'}, 'Ana'), h('li', {'data-k': 'li2'}, 'Ben'), h('li', {'data-k': 'li3'}, 'Carla'))),
+          h('code', {class: 'dg-fg-css'})));
+    },
+    steps: [
+      {text: 'The browser turned the HTML into this **tree**. Every tag is a node your JavaScript can reach.', on: ['doc', 'html', 'body'], num: 'A-001', n: 2, css: '// the DOM is ready'},
+      {text: '`document.querySelector` finds one node with a CSS selector, here `#serving`.', on: ['num'], num: 'A-001', n: 2, css: "const serving = document.querySelector('#serving');"},
+      {text: '`addEventListener` tells the button what to do when it is **clicked**.', on: ['btn'], num: 'A-001', n: 2, css: "next.addEventListener('click', callNext);"},
+      {text: 'Click! The handler sets `textContent`. Only that node changes, and the page repaints it instantly.', on: ['num', 'btn'], num: 'A-002', n: 2, css: "serving.textContent = 'A-002';", click: true},
+      {text: '`createElement` makes a new `li`, and `append` adds it to the list. The tree grows and the page shows the new patient.', on: ['ul', 'li3'], num: 'A-002', n: 3, css: "const li = document.createElement('li');\nli.textContent = 'Carla';\nqueue.append(li);"},
+      {text: 'No page reload, no new HTTP request: JavaScript changed the DOM, and the browser re-did layout and paint for that part only.', on: [], num: 'A-002', n: 3, css: '// DOM changed → layout → paint'},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-dom-n').forEach(el => {
+        const shown = !/^li\d/.test(el.dataset.k) || Number(el.dataset.k.slice(2)) <= st.n;
+        el.style.display = shown ? '' : 'none';
+        el.classList.toggle('on', st.on.includes(el.dataset.k));
+        if (el.dataset.k === 'num') el.querySelector('.dg-dom-t').textContent = st.num;
+      });
+      stage.querySelectorAll('.dg-dom-page li').forEach(li => { li.style.display = Number(li.dataset.k.slice(2)) <= st.n ? '' : 'none'; li.classList.toggle('new', st.n === 3 && li.dataset.k === 'li3' && st.on.includes('li3')); });
+      stage.querySelector('.dg-dom-num').textContent = st.num;
+      stage.querySelector('.dg-dom-num').classList.toggle('flash', Boolean(st.click));
+      stage.querySelector('.dg-dom-btn').classList.toggle('press', Boolean(st.click));
+      stage.querySelector('.dg-dom .dg-fg-css').textContent = st.css;
+    },
+  },
+  'render-loop': {
+    title: 'Change the data, then render',
+    build() {
+      const rows = [['8:00 AM', 'Dr. Santos', 'Check-up'], ['8:30 AM', 'Dr. Reyes', 'Vaccination'], ['9:00 AM', 'Dr. Santos', 'Laboratory'], ['10:00 AM', 'Dr. Reyes', 'Vaccination']];
+      return h('div', {class: 'dg-rl'},
+        h('div', {class: 'dg-rl-box', 'data-k': 'data'}, h('b', {}, 'slots (data)'), rows.map((r, i) => h('code', {'data-i': i}, '{ ' + r[0] + ', ' + r[2] + ' }'))),
+        h('div', {class: 'dg-rl-box dg-rl-fn', 'data-k': 'fn'}, h('b', {}, 'render()'), h('span', {class: 'dg-rl-q'})),
+        h('div', {class: 'dg-rl-box', 'data-k': 'page'}, h('b', {}, 'page (DOM)'), h('p', {class: 'dg-rl-left'}),
+          h('ul', {}, rows.map((r, i) => h('li', {'data-i': i, 'data-s': r[2].toLowerCase()}, h('span', {}, r[0] + ' · ' + r[1]), h('em', {}, 'Book'))))));
+    },
+    steps: [
+      {text: 'The **data** is an array of slot objects. It is the single source of truth.', on: 'data', q: '', booked: -1, drawn: false},
+      {text: '`render()` reads the data and builds one `<li>` per slot with `createElement`.', on: 'fn', q: '', booked: -1, drawn: true},
+      {text: 'The patient types `vacc`. The `input` event calls `render()` again, which draws only the matching slots.', on: 'fn', q: 'vacc', booked: -1, drawn: true},
+      {text: 'They click **Book** on 8:30. The handler changes the **data**: `slot.booked = true`, then calls `render()`.', on: 'data', q: 'vacc', booked: 1, drawn: true},
+      {text: 'Search cleared: `render()` redraws every slot, and 8:30 is still **Booked**, because the data remembers.', on: 'page', q: '', booked: 1, drawn: true},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-rl-box').forEach(b => b.classList.toggle('on', b.dataset.k === st.on));
+      stage.querySelectorAll('.dg-rl-box[data-k=data] code').forEach(c => c.classList.toggle('bk', Number(c.dataset.i) === st.booked));
+      stage.querySelector('.dg-rl-q').textContent = st.q ? "search: '" + st.q + "'" : 'all slots';
+      let n = 0;
+      stage.querySelectorAll('.dg-rl li').forEach(li => {
+        const show = st.drawn && (!st.q || li.dataset.s.includes(st.q));
+        li.style.display = show ? '' : 'none';
+        const bk = Number(li.dataset.i) === st.booked;
+        li.classList.toggle('bk', bk); li.querySelector('em').textContent = bk ? 'Booked' : 'Book';
+        if (!bk) n++;
+      });
+      stage.querySelector('.dg-rl-left').textContent = st.drawn ? n + ' slots available' : '(empty)';
     },
   },
   'status-classes': {

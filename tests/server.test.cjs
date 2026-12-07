@@ -124,15 +124,17 @@ test('lab catalog is well formed', () => {
     }
     assert.equal(lab.type, 'code');
     assert.ok(lab.reflection);
-    assert.ok(lab.files.every(f => f === 'html' || f === 'css'));
+    assert.ok(lab.files.every(f => ['html', 'css', 'js'].includes(f)));
     assert.ok(lab.tasks.length > 0);
     for (const task of lab.tasks) {
       assert.ok(task.checks.length > 0, lab.id + ': task without checks');
-      for (const c of task.checks) {
-        assert.ok(['source', 'count', 'text', 'style'].includes(c.type), 'unknown check ' + c.type);
+      const walk = c => {
+        assert.ok(['source', 'count', 'text', 'style', 'console', 'click', 'input'].includes(c.type), 'unknown check ' + c.type);
         if (c.match != null) new RegExp(c.match, 'i');
-        if (c.type !== 'source') assert.ok(c.sel, 'selector required');
-      }
+        if (c.type !== 'source' && c.type !== 'console') assert.ok(c.sel, 'selector required');
+        if (c.type === 'click' || (c.type === 'input' && c.then)) walk(c.then.type ? c.then : Object.assign({type: 'text'}, c.then));
+      };
+      task.checks.forEach(walk);
     }
   }
 });
