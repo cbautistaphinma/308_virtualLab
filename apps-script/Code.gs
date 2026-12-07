@@ -73,13 +73,18 @@ function setupLab() {
 
 // ---------- Sheet helpers ----------
 
+// One spreadsheet handle and one header check per tab per request: each Sheets call is a round trip.
+let BOOK_ = null;
+const SHEETS_ = {};
 function book_() {
+  if (BOOK_) return BOOK_;
   const id = PropertiesService.getScriptProperties().getProperty('LAB_SHEET_ID');
   if (!id) throw new Error('The lab is not set up yet. Ask your instructor to run setupLab.');
-  return SpreadsheetApp.openById(id);
+  return (BOOK_ = SpreadsheetApp.openById(id));
 }
 
 function sheet_(key) {
+  if (SHEETS_[key]) return SHEETS_[key];
   const [name, header] = TABLES_[key];
   const book = book_();
   let sheet = book.getSheetByName(name);
@@ -89,7 +94,7 @@ function sheet_(key) {
     sheet.setFrozenRows(1);
   }
   checkHeader_(sheet, header);
-  return sheet;
+  return (SHEETS_[key] = sheet);
 }
 
 function checkHeader_(sheet, header) {
