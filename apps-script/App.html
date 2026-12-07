@@ -333,10 +333,11 @@ function gradeCard(g) {
       h('span', {class: 'lbl'}, 'Effortful'), fig(g.effortful), sep(),
       h('span', {class: 'lbl'}, 'Mastery'), fig(g.mastery), g.mastery != null && g.mastery < p ? h('span', {class: 'note'}, '(needs ' + p + ')') : null),
     h('p', {class: 'muted small'}, status + ' Passing is ' + p + ' overall and ' + p + ' in Mastery. Updates as work is graded.'),
-    h('div', {class: 'tablewrap plain'}, h('table', {class: 'comps'},
-      h('thead', {}, h('tr', {}, keys.map(k => h('th', {class: 'num'}, compName(k), h('span', {class: 'w'}, boot.weights[k] + '%'))))),
-      h('tbody', {}, h('tr', {}, keys.map(k => h('td', {class: 'num' + ((g.components || {})[k] != null && g.components[k] < p ? ' low' : '')},
-        k === 'start' && g.held ? g.attended + ' / ' + g.held : fmtPct((g.components || {})[k]))))))));
+    h('dl', {class: 'comps'}, keys.map(k => {
+      const v = (g.components || {})[k];
+      return h('div', {}, h('dt', {}, compName(k), h('span', {class: 'w'}, boot.weights[k] + '%')),
+        h('dd', {class: v != null && v < p ? 'low' : ''}, k === 'start' && g.held ? g.attended + ' / ' + g.held : fmtPct(v)));
+    })));
 }
 function myLabs() { return boot.labs.filter(l => l.subject === S.subject); }
 function actRow(l) {
@@ -373,9 +374,9 @@ function studentCourse() {
 function studentModule(n) {
   const m = course().modules.find(x => x.n === n);
   const labs = myLabs().filter(l => l.module === n);
-  view(h('button', {type: 'button', class: 'ghost', onclick: () => go(studentCourse)}, '← All modules'),
+  view(h('div', {class: 'row'}, h('button', {type: 'button', class: 'ghost', onclick: () => go(studentCourse)}, '← All modules')),
     h('header', {class: 'pagehead'}, h('span', {class: 'kicker'}, S.subject + ' · Module ' + n), h('h1', {}, m.title)),
-    h('section', {class: 'panel'}, h('h3', {}, 'Learning objectives'), h('ol', {}, m.objectives.map(o => h('li', {}, o)))),
+    h('section', {class: 'objectives'}, h('span', {class: 'lbl'}, 'By the end of this module you can'), h('ol', {}, m.objectives.map(o => h('li', {}, o)))),
     h('h2', {class: 'section'}, 'Activities'),
     labs.length ? h('div', {class: 'acts'}, labs.map(actRow))
       : h('div', {class: 'notice'}, 'No activities are open in this module yet.'));
@@ -384,10 +385,10 @@ function studentGrades() {
   const g = (boot.grades || {})[S.subject] || {components: {}};
   view(h('header', {class: 'pagehead'}, h('span', {class: 'kicker'}, S.subject), h('h1', {}, 'My grades')),
     gradeCard(g),
-    h('div', {class: 'tablewrap'}, h('table', {}, h('thead', {}, h('tr', {}, ['Module', 'Activity', 'Component', 'Status', 'Grade'].map(t => h('th', {}, t)))),
-      h('tbody', {}, myLabs().map(l => h('tr', {}, h('td', {}, l.module), h('td', {}, l.subtitle), h('td', {}, compBadge(l.component)),
+    h('div', {class: 'tablewrap'}, h('table', {}, h('thead', {}, h('tr', {}, ['Module', 'Activity', 'Status', 'Grade'].map(t => h('th', {class: t === 'Grade' ? 'num' : null}, t)))),
+      h('tbody', {}, myLabs().map(l => h('tr', {}, h('td', {}, l.module), h('td', {}, l.subtitle),
         h('td', {}, pill(l.sub ? l.sub.status : 'none'), l.late ? [' ', pill('late', 'Late')] : null),
-        h('td', {}, l.sub && l.sub.status === 'graded' ? l.sub.grade : '—')))))));
+        h('td', {class: 'num'}, l.sub && l.sub.status === 'graded' ? l.sub.grade : '—')))))));
 }
 async function studentRefresh() {
   try { boot = await api('getBootstrap'); } catch (e) { toast(errMsg(e), true); }
