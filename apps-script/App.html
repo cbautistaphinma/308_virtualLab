@@ -1,0 +1,548 @@
+<script>
+'use strict';
+// ---------- helpers ----------
+const $ = s => document.querySelector(s);
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el[k] = v;
+    else if (k === 'class') el.className = v;
+    else if (k === 'value') el.value = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat(9)) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : String(kid));
+  return el;
+}
+const api = (name, ...args) => new Promise((ok, fail) =>
+  google.script.run.withSuccessHandler(ok).withFailureHandler(fail)[name](...args));
+const errMsg = e => (e && e.message) || String(e);
+let boot = BOOT;
+let leaving = null; // async flush for the current view
+
+function toast(msg, bad) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'show' + (bad ? ' bad' : '');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { t.className = ''; }, 4500);
+}
+async function go(render) {
+  if (leaving) { const flush = leaving; leaving = null; await flush(); }
+  render();
+}
+function view(...nodes) { $('#app').replaceChildren(...nodes); window.scrollTo(0, 0); }
+const rich = text => String(text || '').split('`').map((part, i) => i % 2 ? h('code', {}, part) : part);
+const STATUS = {none: 'Not started', draft: 'In progress', submitted: 'Submitted', returned: 'Returned for revision', graded: 'Graded'};
+const pill = (status, label) => h('span', {class: 'pill ' + status}, label || STATUS[status] || status);
+function fmtDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return isNaN(d) ? iso : d.toLocaleString(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+}
+function fmtDue(key) {
+  if (!key) return 'No due date';
+  return 'Due ' + new Date(key + 'T00:00').toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric'});
+}
+function select(options, value, onchange, label) {
+  return h('label', {}, label, h('select', {onchange: e => onchange(e.target.value)},
+    options.map(([v, text]) => h('option', {value: v, selected: v === value}, text))));
+}
+function tabs(items, current, onpick) {
+  return h('div', {class: 'tabs', role: 'tablist'}, items.map(([id, text]) =>
+    h('button', {type: 'button', role: 'tab', 'aria-selected': String(id === current), onclick: () => onpick(id)}, text)));
+}
+function download(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], {type}));
+  const a = h('a', {href: url, download: name});
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+// ---------- preview + auto-checks ----------
+const CSP = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src https: data:; media-src https: data:; font-src https: data:">';
+function compose(lab, files) {
+  let html = files.html || '';
+  if (lab.files.includes('css')) {
+    const tag = '<style>' + (files.css || '').replace(/<\/style/gi, '<\\/style') + '</style>';
+    html = html.replace(/<link\b[^>]*href\s*=\s*["']?style\.css["']?[^>]*>/i, () => tag);
+  }
+  const doctype = html.match(/^\s*<!doctype[^>]*>/i);
+  return doctype ? doctype[0] + CSP + html.slice(doctype[0].length) : CSP + html;
+}
+function previewFrame() {
+  // allow-same-origin (no allow-scripts) lets the lab read the rendered DOM; student scripts never run.
+  return h('iframe', {class: 'preview', sandbox: 'allow-same-origin', title: 'Live preview'});
+}
+let renderSeq = 0;
+function render(frame, lab, files) {
+  const seq = ++renderSeq;
+  return new Promise(ok => {
+    frame.onload = () => ok(seq === renderSeq ? frame.contentDocument : null);
+    frame.srcdoc = compose(lab, files);
+  });
+}
+function check(c, files, doc) {
+  const re = c.match != null ? new RegExp(c.match, 'i') : null;
+  if (c.type === 'source') return re.test(c.file === 'css' ? files.css || '' : files.html || '');
+  const els = [...doc.querySelectorAll(c.sel)];
+  if (c.type === 'count') return els.length >= (c.min ?? 1) && els.length <= (c.max ?? Infinity);
+  if (c.type === 'text') return els.some(e => re.test(e.textContent));
+  if (c.type === 'style') return els.some(e => re.test(doc.defaultView.getComputedStyle(e)[c.prop]));
+  return false;
+}
+function evaluate(lab, files, doc) {
+  const results = lab.tasks.map(t => t.checks.every(c => { try { return check(c, files, doc); } catch (e) { return false; } }));
+  return {results, score: Math.round(results.filter(Boolean).length / lab.tasks.length * 100)};
+}
+function checklist(lab) {
+  const meter = h('i', {style: 'width:0'});
+  const label = h('strong', {}, '0 of ' + lab.tasks.length + ' tasks');
+  const items = lab.tasks.map((t, i) => h('li', {}, h('span', {class: 'tick', 'aria-hidden': 'true'}), h('div', {}, rich((i + 1) + '. ' + t.text))));
+  const el = h('div', {}, h('div', {class: 'row spread'}, label, h('span', {class: 'muted'}, 'Auto-checked')),
+    h('div', {class: 'meter'}, meter), h('ol', {class: 'tasks'}, items));
+  return {el, update({results, score}) {
+    items.forEach((li, i) => {
+      li.classList.toggle('pass', results[i]);
+      li.firstChild.textContent = results[i] ? '✓' : '';
+      li.setAttribute('aria-label', (results[i] ? 'Done: ' : 'Not yet: ') + lab.tasks[i].text.replace(/`/g, ''));
+    });
+    meter.style.width = score + '%';
+    label.textContent = results.filter(Boolean).length + ' of ' + lab.tasks.length + ' tasks · ' + score + '%';
+  }};
+}
+function lessonPanel(lab) {
+  return h('div', {}, h('h3', {}, 'Objectives'), h('ul', {}, lab.objectives.map(o => h('li', {}, rich(o)))),
+    lab.lesson.map(s => h('section', {}, h('h3', {}, s.h), h('p', {}, rich(s.p)), s.code ? h('pre', {}, s.code) : null)));
+}
+function filesView(lab, files, opts) {
+  // editor pane + preview pane; returns {el, frame, onChange}
+  const names = {html: 'index.html', css: 'style.css'};
+  let current = lab.files[0];
+  const area = h('textarea', {class: 'code', spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'Code editor',
+    readonly: !opts.editable, value: files[current]});
+  const bar = h('div', {class: 'bar', role: 'tablist'});
+  const drawBar = () => bar.replaceChildren(...lab.files.map(f => h('button', {type: 'button', role: 'tab',
+    'aria-selected': String(f === current), onclick: () => { current = f; area.value = files[f]; drawBar(); }}, names[f])));
+  drawBar();
+  area.oninput = () => { files[current] = area.value; opts.onChange && opts.onChange(); };
+  area.onkeydown = e => {
+    if (e.key !== 'Tab' || e.shiftKey || !opts.editable) return;
+    e.preventDefault();
+    area.setRangeText('  ', area.selectionStart, area.selectionEnd, 'end');
+    area.oninput();
+  };
+  const frame = previewFrame();
+  const el = h('div', {class: 'work'}, h('div', {class: 'pane'}, bar, area),
+    h('div', {class: 'pane'}, h('div', {class: 'bar'}, 'Preview'), frame));
+  return {el, frame};
+}
+
+// ---------- form labs (quiz / written) ----------
+function formView(lab, answers, opts) {
+  // opts: {editable, marks, keys, onChange}
+  const letter = i => String.fromCharCode(97 + i);
+  const counter = h('strong', {});
+  const count = () => { counter.textContent = answers.filter(a => a != null && a !== '').length + ' of ' + lab.items.length + ' answered'; };
+  const items = lab.items.map((item, i) => {
+    const mark = opts.marks ? opts.marks[i] : null;
+    const key = opts.keys ? opts.keys[i + 1] : '';
+    const head = h('p', {}, h('strong', {}, (i + 1) + '. '), item.q,
+      mark === true ? [' ', pill('graded', '✓ Correct')] : mark === false ? [' ', pill('returned', '✗ Wrong')] : null);
+    let body;
+    if (item.kind === 'choice') {
+      body = h('div', {class: 'choices'}, item.choices.map((c, j) => h('label', {class: 'choice' + (key === letter(j) ? ' key' : '')},
+        h('input', {type: 'radio', name: 'q' + i, value: j, checked: answers[i] === j, disabled: !opts.editable,
+          onchange: () => { answers[i] = j; count(); opts.onChange && opts.onChange(); }}),
+        h('span', {}, letter(j) + '. ' + c), key === letter(j) ? h('em', {class: 'muted'}, ' (key)') : null)));
+    } else {
+      body = h('textarea', {rows: item.lines || 3, maxlength: 4000, readonly: !opts.editable, value: answers[i] || '',
+        oninput: e => { answers[i] = e.target.value; count(); opts.onChange && opts.onChange(); }});
+    }
+    return [item.part ? h('h2', {class: 'part'}, item.part) : null, h('div', {class: 'item'}, head, body)];
+  });
+  count();
+  return {el: h('div', {class: 'panel form'}, items), counter};
+}
+
+// ---------- student ----------
+let subject = null;
+function studentHome() {
+  const {user, labs} = boot;
+  try { subject = subject || localStorage.getItem('lab:subject:' + user.email); } catch (e) { /* ignore */ }
+  if (!user.subjects.includes(subject)) subject = user.subjects[0];
+  const mine = labs.filter(l => l.subject === subject);
+  const cards = mine.map(l => {
+    const status = l.sub ? l.sub.status : 'none';
+    const open = l.assignment && l.assignment.open;
+    return h('article', {class: 'card'},
+      h('span', {class: 'kicker'}, l.tag + ' · ' + l.title),
+      h('h2', {}, l.subtitle),
+      h('div', {class: 'row'}, pill(status), open ? h('span', {class: 'muted'}, fmtDue(l.assignment.due)) : pill('closed', 'Closed'),
+        l.late ? pill('late', 'Late') : null),
+      status === 'graded' ? h('p', {}, 'Grade: ', h('strong', {}, l.sub.grade)) : null,
+      h('div', {class: 'row'}, h('button', {type: 'button', onclick: () => go(() => studentLab(l.id))},
+        status === 'none' ? (l.type === 'form' ? 'Start' : 'Start lab') : (status === 'draft' || status === 'returned') && open ? 'Continue' : 'View')));
+  });
+  view(h('h1', {}, 'Hi, ' + (user.name.split(',')[1] || user.name).trim().split(' ')[0]),
+    user.subjects.length > 1 ? tabs(user.subjects.map(s => [s, s]), subject, s => {
+      subject = s;
+      try { localStorage.setItem('lab:subject:' + user.email, s); } catch (e) { /* ignore */ }
+      studentHome();
+    }) : h('p', {class: 'muted'}, subject),
+    cards.length ? h('div', {class: 'grid'}, cards)
+      : h('div', {class: 'notice'}, 'Nothing is open in ' + subject + ' yet. Check back after your instructor opens a lab.'));
+}
+
+async function studentLab(labId, teacherPreview) {
+  view(h('p', {class: 'muted'}, 'Opening…'));
+  let data;
+  try { data = await api('openLab', labId); } catch (e) { view(h('div', {class: 'notice bad'}, errMsg(e))); return; }
+  const {lab, sub, assignment, video, preview, marks} = data;
+  const editable = data.editable;
+  const isForm = lab.type === 'form';
+  const storeKey = 'lab:' + boot.user.email + ':' + lab.id;
+  const files = {html: sub ? sub.html || '' : (lab.starter && lab.starter.html) || '', css: sub ? sub.css || '' : (lab.starter && lab.starter.css) || ''};
+  const answers = isForm ? lab.items.map((it, i) => sub && sub.answers && sub.answers[i] != null ? sub.answers[i] : (it.kind === 'choice' ? null : '')) : null;
+  let reflection = sub ? sub.reflection || '' : '';
+  let dirty = false, score = 0, saveTimer = null, chain = Promise.resolve(), restored = false;
+  const status = h('span', {class: 'muted', 'aria-live': 'polite'}, sub && sub.savedAt ? 'Saved ' + fmtDate(sub.savedAt) : '');
+  const snapshot = () => JSON.stringify({files, answers, reflection});
+  if (editable && !preview) {
+    try {
+      const local = JSON.parse(localStorage.getItem(storeKey) || 'null');
+      if (local && local.t > Date.parse((sub && sub.savedAt) || 0) && local.snap !== snapshot()) {
+        const s = JSON.parse(local.snap);
+        Object.assign(files, s.files); if (answers && s.answers) s.answers.forEach((a, i) => { answers[i] = a; });
+        reflection = s.reflection; dirty = restored = true;
+      }
+    } catch (e) { /* storage unavailable */ }
+  }
+  const payload = () => isForm ? {answers, reflection} : {...files, reflection, auto: score};
+
+  function changed() {
+    if (!isForm) { clearTimeout(changed.preview); changed.preview = setTimeout(refresh, 350); }
+    if (preview || !editable) return;
+    dirty = true;
+    try { localStorage.setItem(storeKey, JSON.stringify({snap: snapshot(), t: Date.now()})); } catch (e) { /* ignore */ }
+    status.textContent = 'Unsaved changes';
+    if (!saveTimer) saveTimer = setTimeout(save, 30000);
+  }
+  function save() {
+    clearTimeout(saveTimer); saveTimer = null;
+    if (!dirty || preview || !editable) return chain;
+    dirty = false;
+    status.textContent = 'Saving…';
+    chain = chain.then(() => api('saveDraft', lab.id, payload()).then(res => {
+      status.textContent = 'Saved ' + fmtDate(res.savedAt);
+      try { localStorage.removeItem(storeKey); } catch (e) { /* ignore */ }
+    }, e => {
+      dirty = true;
+      status.textContent = 'Not saved: ' + errMsg(e) + ' Your work is kept in this browser.';
+      if (!saveTimer) saveTimer = setTimeout(save, 30000);
+    }));
+    return chain;
+  }
+  leaving = () => { document.onvisibilitychange = null; return save(); };
+  document.onvisibilitychange = () => { if (document.visibilityState === 'hidden') save(); };
+
+  // main work area
+  let list = null, work = null, form = null;
+  async function refresh() {
+    const doc = await render(work.frame, lab, files);
+    if (!doc) return;
+    const result = evaluate(lab, files, doc);
+    score = result.score;
+    list.update(result);
+  }
+  if (isForm) form = formView(lab, answers, {editable: editable && !preview || preview, marks, onChange: changed});
+  else { list = checklist(lab); work = filesView(lab, files, {editable, onChange: changed}); }
+
+  const submitBtn = h('button', {type: 'button', disabled: !editable || preview}, 'Submit to instructor');
+  let armed = false;
+  submitBtn.onclick = async () => {
+    if (!armed) {
+      armed = true;
+      submitBtn.textContent = 'Click again to confirm' + (isForm ? '' : ' (' + score + '% auto-check)');
+      setTimeout(() => { armed = false; submitBtn.textContent = 'Submit to instructor'; }, 5000);
+      return;
+    }
+    submitBtn.disabled = true; submitBtn.textContent = 'Submitting…';
+    await save();
+    try {
+      await api('submitLab', lab.id, payload());
+      try { localStorage.removeItem(storeKey); } catch (e) { /* ignore */ }
+      leaving = null; document.onvisibilitychange = null;
+      toast('Submitted. Your instructor will review it.');
+      boot = await api('getBootstrap');
+      studentLab(lab.id);
+    } catch (e) {
+      toast(errMsg(e), true);
+      submitBtn.disabled = false; armed = false; submitBtn.textContent = 'Submit to instructor';
+    }
+  };
+
+  const st = sub ? sub.status : 'none';
+  const notices = [];
+  if (preview) notices.push(h('div', {class: 'notice'}, 'Teacher preview. Nothing here is saved.'));
+  if (restored) notices.push(h('div', {class: 'notice'}, 'Restored unsaved work from this browser.'));
+  if (sub && sub.feedback && (st === 'returned' || st === 'graded')) {
+    notices.push(h('div', {class: 'notice' + (st === 'returned' ? ' bad' : '')},
+      h('strong', {}, st === 'graded' ? 'Grade: ' + sub.grade + ' · Instructor feedback' : 'Returned for revision · Instructor feedback'),
+      h('pre', {}, sub.feedback)));
+  } else if (st === 'graded') notices.push(h('div', {class: 'notice'}, h('strong', {}, 'Grade: ' + sub.grade)));
+  if (!editable && !preview) {
+    notices.push(h('div', {class: 'notice'}, st === 'submitted' ? 'Submitted ' + fmtDate(sub.submittedAt) + '. Waiting for your instructor. Your work is read-only.'
+      : st === 'graded' ? 'Graded. Your work is read-only.' : 'Closed. Your work is read-only.'));
+  }
+
+  // side panel
+  let sideTab = isForm ? 'lesson' : 'tasks';
+  const sideTabs = h('div', {}), sideBody = h('div', {}), cache = {};
+  const panels = {
+    tasks: () => h('div', {}, list.el, lab.tryIt ? h('div', {class: 'notice'}, h('strong', {}, 'Try it: '), rich(lab.tryIt)) : null),
+    lesson: () => h('div', {}, isForm ? h('div', {class: 'notice'}, form.counter) : null, lessonPanel(lab)),
+    video: () => h('iframe', {class: 'video', src: video, allow: 'fullscreen', allowfullscreen: true, title: 'Lesson video'}),
+  };
+  const sideItems = (isForm ? [['lesson', 'Instructions']] : [['tasks', 'Tasks'], ['lesson', 'Lesson']]).concat(video ? [['video', 'Video']] : []);
+  const drawSide = () => {
+    sideTabs.replaceChildren(tabs(sideItems, sideTab, id => { sideTab = id; drawSide(); }));
+    sideBody.replaceChildren(cache[sideTab] || (cache[sideTab] = panels[sideTab]()));
+  };
+  drawSide();
+
+  const reflect = lab.reflection ? h('label', {}, 'Reflection: ' + lab.reflection,
+    h('textarea', {rows: 3, maxlength: 2000, readonly: !editable || preview, value: reflection,
+      oninput: e => { reflection = e.target.value; changed(); }})) : null;
+  view(
+    h('div', {class: 'row'}, h('button', {type: 'button', class: 'ghost',
+      onclick: () => go(teacherPreview ? () => teacherHome('labs') : studentHomeFresh)}, '← ' + (teacherPreview ? 'Teacher view' : 'My labs'))),
+    h('p', {class: 'kicker', style: 'margin-top:14px'}, lab.subject + ' · ' + lab.tag + ' · ' + lab.title),
+    h('h1', {}, lab.subtitle),
+    h('div', {class: 'row'}, pill(st), assignment ? h('span', {class: 'muted'}, assignment.open ? fmtDue(assignment.due) : 'Closed') : null),
+    notices,
+    h('div', {class: 'lab'},
+      h('aside', {class: 'panel side'}, sideTabs, sideBody),
+      h('section', {}, isForm ? form.el : work.el,
+        h('div', {class: 'panel'}, reflect,
+          h('div', {class: 'row spread', style: 'margin-top:10px'}, status,
+            h('div', {class: 'row'},
+              isForm ? null : h('button', {type: 'button', class: 'ghost', onclick: () => {
+                download('index.html', files.html, 'text/html');
+                if (lab.files.includes('css')) download('style.css', files.css, 'text/css');
+              }}, 'Download'),
+              editable && !preview ? h('button', {type: 'button', class: 'ghost', onclick: () => { dirty = true; save(); }}, 'Save now') : null,
+              submitBtn))))));
+  if (!isForm) refresh();
+}
+async function studentHomeFresh() {
+  try { boot = await api('getBootstrap'); } catch (e) { toast(errMsg(e), true); }
+  studentHome();
+}
+
+// ---------- teacher ----------
+const T = {tab: 'subs', subject: '', labId: ''};
+const subjectLabs = () => boot.labs.filter(l => l.subject === T.subject);
+function teacherHome(tab) {
+  if (tab) T.tab = tab;
+  const {subjects} = boot;
+  if (!subjects.some(s => s.name === T.subject) && subjects.length) T.subject = subjects[0].name;
+  if (!subjectLabs().some(l => l.id === T.labId)) T.labId = (subjectLabs()[0] || {}).id || '';
+  const body = h('div', {});
+  view(h('div', {class: 'row spread'}, h('h1', {}, 'Teacher dashboard'),
+      h('div', {style: 'min-width:220px'}, select(subjects.map(s => [s.name, s.name + ' (' + s.count + ' students)']), T.subject,
+        v => { T.subject = v; teacherHome(); }, 'Subject'))),
+    tabs([['subs', 'Submissions'], ['labs', 'Labs & schedule'], ['roster', 'Class list'], ['grades', 'Grades']], T.tab,
+      id => teacherHome(id)),
+    body);
+  ({subs: teacherSubs, labs: teacherLabs, roster: teacherRoster, grades: teacherGrades})[T.tab](body);
+}
+const labOpts = () => subjectLabs().map(l => [l.id, l.tag + ' · ' + l.subtitle]);
+
+async function teacherSubs(body) {
+  if (!T.labId) { body.append(h('div', {class: 'notice'}, 'No labs for ' + T.subject + ' yet.')); return; }
+  const out = h('div', {}, h('p', {class: 'muted'}, 'Loading…'));
+  body.append(h('div', {class: 'panel filters'},
+    select(labOpts(), T.labId, v => { T.labId = v; teacherHome(); }, 'Lab'),
+    h('div', {}, h('button', {type: 'button', class: 'ghost', onclick: () => teacherHome()}, 'Refresh'))), out);
+  let data;
+  try { data = await api('teacherOverview', T.labId); } catch (e) { out.replaceChildren(h('div', {class: 'notice bad'}, errMsg(e))); return; }
+  const {students, assignment} = data;
+  const count = s => students.filter(x => x.status === s).length;
+  const withWork = students.filter(s => s.status !== 'none');
+  out.replaceChildren(
+    h('div', {class: 'grid'},
+      [['Submitted', count('submitted')], ['Graded', count('graded')], ['In progress', count('draft') + count('returned')], ['Not started', count('none')]]
+        .map(([k, v]) => h('div', {class: 'card'}, h('span', {class: 'kicker'}, k), h('span', {class: 'stat'}, v)))),
+    h('p', {style: 'margin-top:12px'}, assignment ? (assignment.open ? 'Open · ' + fmtDue(assignment.due) : 'Closed') : 'Not opened yet (see Labs & schedule).'),
+    h('div', {class: 'tablewrap'}, h('table', {},
+      h('thead', {}, h('tr', {}, ['Student', 'Email', 'Status', 'Auto', 'Submitted', 'Grade', ''].map(t => h('th', {}, t)))),
+      h('tbody', {}, students.map(s => h('tr', {},
+        h('td', {}, s.name), h('td', {class: 'muted'}, s.email),
+        h('td', {}, pill(s.status), s.late ? [' ', pill('late', 'Late')] : null),
+        h('td', {}, s.auto == null ? '' : s.auto + '%'), h('td', {}, fmtDate(s.submittedAt)),
+        h('td', {}, s.grade == null ? '' : s.grade),
+        h('td', {}, s.status === 'none' ? '' : h('button', {type: 'button', onclick: () => teacherReview(s.email, withWork)},
+          s.status === 'submitted' ? 'Grade' : 'Open'))))))));
+}
+
+async function teacherReview(email, queue) {
+  view(h('p', {class: 'muted'}, 'Loading submission…'));
+  let data;
+  try { data = await api('getSubmission', email, T.labId); } catch (e) { toast(errMsg(e), true); teacherHome(); return; }
+  const {lab, sub, keys, score} = data;
+  const isForm = lab.type === 'form';
+  const student = queue.find(s => s.email === email) || {name: email};
+  const files = {html: sub.html || '', css: sub.css || ''};
+  const list = isForm ? null : checklist(lab);
+  const work = isForm ? null : filesView(lab, files, {editable: false});
+  const form = isForm ? formView(lab, lab.items.map((it, i) => sub.answers[i] != null ? sub.answers[i] : ''), {editable: false, marks: score.marks, keys}) : null;
+  const grade = h('input', {type: 'number', min: 0, max: 100, step: 'any', value: sub.grade ?? (score && score.auto !== '' ? score.auto : sub.auto) ?? ''});
+  const feedback = h('textarea', {rows: 5, maxlength: 2000, value: sub.feedback || ''});
+  const i = queue.findIndex(s => s.email === email);
+  const nav = d => queue[i + d] ? h('button', {type: 'button', class: 'ghost', onclick: () => teacherReview(queue[i + d].email, queue)}, d < 0 ? '← Previous' : 'Next →') : null;
+  async function act(action) {
+    try {
+      await api('gradeSubmission', email, T.labId, {action, grade: grade.value, feedback: feedback.value});
+      toast(action === 'return' ? 'Returned to ' + student.name + '.' : 'Saved grade for ' + student.name + '.');
+      const next = queue[i + 1];
+      next ? teacherReview(next.email, queue) : teacherHome('subs');
+    } catch (e) { toast(errMsg(e), true); }
+  }
+  const textCount = isForm ? lab.items.filter(it => it.kind === 'text').length : 0;
+  const summary = isForm ? h('div', {},
+    h('p', {class: 'stat'}, score.total ? score.right + ' / ' + score.total : '—'),
+    h('p', {class: 'muted'}, score.total ? 'Choice items correct (' + score.auto + '%).' : 'No answer key yet: add one in the Answer Keys tab.'),
+    textCount ? h('p', {class: 'muted'}, textCount + ' written item(s) to check yourself; include them in the grade.') : null) : list.el;
+  view(h('div', {class: 'row spread'}, h('button', {type: 'button', class: 'ghost', onclick: () => teacherHome('subs')}, '← Submissions'),
+      h('div', {class: 'row'}, nav(-1), h('span', {class: 'muted'}, (i + 1) + ' / ' + queue.length), nav(1))),
+    h('p', {class: 'kicker', style: 'margin-top:14px'}, lab.subject + ' · ' + lab.tag + ' · ' + lab.subtitle),
+    h('h1', {}, student.name),
+    h('div', {class: 'row'}, pill(sub.status), student.late ? pill('late', 'Late') : null,
+      h('span', {class: 'muted'}, sub.submittedAt ? 'Submitted ' + fmtDate(sub.submittedAt) : 'Last saved ' + fmtDate(sub.savedAt))),
+    h('div', {class: 'review', style: 'margin-top:14px'},
+      h('section', {}, isForm ? form.el : work.el),
+      h('aside', {class: 'panel side', style: 'margin:0'},
+        summary,
+        lab.reflection ? [h('h3', {style: 'margin-top:12px'}, 'Reflection'), h('p', {class: 'muted'}, lab.reflection),
+          h('div', {class: 'notice'}, h('pre', {}, sub.reflection || '(none)'))] : null,
+        h('label', {}, 'Grade (0–100)', grade),
+        h('label', {}, 'Feedback to student', feedback),
+        h('div', {class: 'row', style: 'margin-top:8px'},
+          h('button', {type: 'button', onclick: () => act('grade')}, 'Save grade'),
+          h('button', {type: 'button', class: 'warn', onclick: () => act('return')}, 'Return for revision')))));
+  if (!isForm) {
+    const doc = await render(work.frame, lab, files);
+    if (doc) {
+      const result = evaluate(lab, files, doc);
+      list.update(result);
+      if (sub.grade == null && grade.value === '') grade.value = result.score;
+    }
+  }
+}
+
+function teacherLabs(body) {
+  if (!subjectLabs().length) body.append(h('div', {class: 'notice'}, 'No labs for ' + T.subject + ' yet.'));
+  for (const lab of subjectLabs()) {
+    const a = boot.assignments.find(x => x.labId === lab.id) || {open: false, due: ''};
+    const open = h('input', {type: 'checkbox', checked: a.open, style: 'width:auto'});
+    const due = h('input', {type: 'date', value: a.due, 'aria-label': 'Due date', style: 'max-width:180px'});
+    const save = h('button', {type: 'button'}, 'Save');
+    save.onclick = async () => {
+      save.disabled = true;
+      try { boot.assignments = await api('setAssignment', lab.id, open.checked, due.value); toast(lab.tag + (open.checked ? ' is open.' : ' is closed.')); }
+      catch (e) { toast(errMsg(e), true); }
+      save.disabled = false;
+    };
+    const video = h('input', {type: 'url', placeholder: 'Google Drive or YouTube link (optional)', value: boot.media[lab.id] || ''});
+    body.append(h('div', {class: 'panel'},
+      h('div', {class: 'row spread'}, h('div', {}, h('span', {class: 'kicker'}, lab.tag + ' · ' + lab.title + (lab.type === 'form' ? ' · Quiz/written' : ' · Code lab')),
+        h('h2', {}, lab.subtitle)),
+        h('button', {type: 'button', class: 'ghost', onclick: () => studentLab(lab.id, true)}, 'Preview as student')),
+      h('div', {class: 'row', style: 'margin-top:8px'}, h('label', {class: 'row', style: 'font-weight:600;margin:0'}, open, 'Open to students'),
+        h('span', {class: 'muted'}, 'Due'), due, save),
+      h('div', {class: 'row', style: 'margin-top:12px;flex-wrap:nowrap'}, video,
+        h('button', {type: 'button', class: 'ghost', onclick: async () => {
+          try { boot.media[lab.id] = await api('setLabVideo', lab.id, video.value); video.value = boot.media[lab.id]; toast('Video saved.'); }
+          catch (e) { toast(errMsg(e), true); }
+        }}, 'Save video')),
+      lab.type === 'form' ? keyEditor(lab) : null));
+  }
+}
+
+function keyEditor(lab) {
+  const box = h('div', {}, h('p', {class: 'muted'}, 'Loading…'));
+  const details = h('details', {class: 'keys', ontoggle: async () => {
+    if (!details.open || details.loaded) return;
+    details.loaded = true;
+    let full, keys;
+    try { [full, keys] = await Promise.all([api('openLab', lab.id), api('getAnswerKey', lab.id)]); }
+    catch (e) { box.replaceChildren(h('div', {class: 'notice bad'}, errMsg(e))); details.loaded = false; return; }
+    const picks = [];
+    const rows = full.lab.items.map((item, i) => {
+      if (item.kind !== 'choice') return null;
+      const sel = h('select', {'aria-label': 'Answer for item ' + (i + 1)},
+        h('option', {value: ''}, '—'),
+        item.choices.map((c, j) => { const l = String.fromCharCode(97 + j); return h('option', {value: l, selected: keys[i + 1] === l}, l + '. ' + c); }));
+      picks.push([i + 1, sel]);
+      return h('div', {class: 'keyrow'}, h('span', {}, h('strong', {}, (i + 1) + '. '), item.q), sel);
+    });
+    const save = h('button', {type: 'button'}, 'Save answer key');
+    save.onclick = async () => {
+      save.disabled = true;
+      const map = {};
+      picks.forEach(([n, sel]) => { if (sel.value) map[n] = sel.value; });
+      try { await api('setAnswerKey', lab.id, map); toast('Answer key saved (' + Object.keys(map).length + ' of ' + picks.length + ' items).'); }
+      catch (e) { toast(errMsg(e), true); }
+      save.disabled = false;
+    };
+    const written = full.lab.items.filter(it => it.kind === 'text').length;
+    box.replaceChildren(h('p', {class: 'muted'}, 'Pick the correct letter for each item. Students never see this.' +
+      (written ? ' ' + written + ' written item(s) are graded by you.' : '')), h('div', {}, rows), h('div', {style: 'margin-top:10px'}, save));
+  }}, h('summary', {}, 'Answer key'), box);
+  return details;
+}
+
+function teacherRoster(body) {
+  body.append(h('div', {class: 'panel'},
+    h('p', {}, 'Students come from the ', h('strong', {}, 'Roster'), ' tab (your student directory: Full Name | PHINMA Email | Subject Enrollment). Only @phinmaed.com emails listed there can sign in, and each student sees only the subjects in their enrollment. Add co-teachers in the ', h('strong', {}, 'Teachers'), ' tab.'),
+    h('a', {class: 'btn', href: boot.sheetUrl, target: '_blank', rel: 'noopener'}, 'Open class spreadsheet'), ' ',
+    h('button', {type: 'button', class: 'ghost', onclick: async () => { try { boot = await api('getBootstrap'); teacherHome(); toast('Class list reloaded.'); } catch (e) { toast(errMsg(e), true); } }}, 'Reload class list')),
+  h('div', {class: 'tablewrap'}, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Subject'), h('th', {}, 'Students'), h('th', {}, 'Labs'))),
+    h('tbody', {}, boot.subjects.map(s => h('tr', {}, h('td', {}, s.name), h('td', {}, s.count),
+      h('td', {}, boot.labs.filter(l => l.subject === s.name).length)))))));
+}
+
+function teacherGrades(body) {
+  const out = h('div', {});
+  const btn = h('button', {type: 'button'}, 'Export ' + T.subject + ' grades to spreadsheet');
+  btn.onclick = async () => {
+    btn.disabled = true;
+    try {
+      const res = await api('exportGrades', T.subject);
+      out.replaceChildren(h('p', {}, 'Saved to tab ', h('strong', {}, res.name), '. ',
+        h('a', {href: res.url, target: '_blank', rel: 'noopener'}, 'Open it')),
+        h('div', {class: 'tablewrap'}, h('table', {}, h('thead', {}, h('tr', {}, res.header.map(t => h('th', {}, t)))),
+          h('tbody', {}, res.rows.map(r => h('tr', {}, r.map(c => h('td', {}, String(c).replace(/^'/, '')))))))));
+    } catch (e) { toast(errMsg(e), true); }
+    btn.disabled = false;
+  };
+  body.append(h('div', {class: 'panel'}, btn, h('p', {class: 'muted', style: 'margin-top:8px'}, 'Only graded work counts. Re-export any time; the tab is overwritten.')), out);
+}
+
+// ---------- start ----------
+function home() {
+  if (boot.error) {
+    view(h('h1', {}, 'Sign-in needed'), h('div', {class: 'notice bad'}, boot.error),
+      h('p', {class: 'muted'}, 'Fix the account issue, then reload this page.'));
+    return;
+  }
+  $('#who').textContent = boot.user.name + ' · ' + (boot.user.role === 'teacher' ? 'Teacher' : boot.user.subjects.join(' & '));
+  boot.user.role === 'teacher' ? teacherHome() : studentHome();
+}
+$('#home').onclick = () => go(() => {
+  if (boot.error || boot.user.role === 'teacher') return home();
+  studentHomeFresh();
+});
+home();
+</script>

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<?!= include_('Styles') ?>
+</head>
+<body>
+<header class="top">
+  <button class="brand" id="home" type="button"><b>CITE</b><span>Virtual Lab</span></button>
+  <span class="who" id="who"></span>
+</header>
+<main id="app"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>const BOOT = <?!= boot ?>;</script>
+<?!= include_('App') ?>
+</body>
+</html>
