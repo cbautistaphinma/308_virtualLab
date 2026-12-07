@@ -1092,6 +1092,8 @@ function teacherRoster() {
 
 // ================= start =================
 function home() {
+  // tells the GitHub Pages wrapper that the lab loaded (it then hides its sign-in fallback)
+  try { if (window.top !== window) window.top.postMessage('cite-lab-ready', 'https://cbautistaphinma.github.io'); } catch (e) { /* not framed */ }
   if (boot.error) {
     $('#nav').replaceChildren(h('div', {class: 'brand'}, h('b', {}, 'CITE'), h('span', {}, 'Virtual Lab')));
     view(h('h1', {}, 'Sign-in needed'), h('div', {class: 'notice bad'}, boot.error),

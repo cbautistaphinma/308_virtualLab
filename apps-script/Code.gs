@@ -30,7 +30,9 @@ function doGet() {
   try { boot = bootstrap_(currentUser_()); } catch (error) { boot = {error: error.message}; }
   page.boot = JSON.stringify(boot).replace(/</g, '\\u003c');
   return page.evaluate().setTitle('PHINMA Virtual Lab')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    // shown inside cbautistaphinma.github.io/308_virtualLab so that address stays in the browser
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
 function include_(name) {
