@@ -3,229 +3,321 @@
 Let's Practice two point two.
 
 2
-00:00:02,725 --> 00:00:05,225
-In this demonstration, you will start the Git
+00:00:02,725 --> 00:00:05,400
+In this demonstration, you will create your GitHub
 
 3
-00:00:05,225 --> 00:00:08,675
-repository for our clinic appointment-booking site, make three
+00:00:05,400 --> 00:00:08,300
+account, start the Git repository for our clinic
 
 4
-00:00:08,675 --> 00:00:11,875
-commits, and publish them to GitHub.
+00:00:08,300 --> 00:00:11,850
+appointment-booking site, make three commits, and publish them
 
 5
-00:00:12,574 --> 00:00:15,362
-This screen is a simulation of Visual Studio
+00:00:11,850 --> 00:00:13,425
+to GitHub.
 
 6
-00:00:15,362 --> 00:00:19,024
-Code, but every command prints real Git output.
+00:00:14,102 --> 00:00:16,165
+First, you need a GitHub account.
 
 7
-00:00:19,024 --> 00:00:21,099
-On the left is the Explorer.
+00:00:16,165 --> 00:00:19,315
+Go to github dot com, slash signup.
 
 8
-00:00:21,099 --> 00:00:23,136
-At the bottom is the terminal.
+00:00:19,315 --> 00:00:22,127
+Enter your email and a strong password, then
 
 9
-00:00:23,136 --> 00:00:25,011
-Across the top are the four places your
+00:00:22,127 --> 00:00:24,515
+pick a professional username, because it will appear
 
 10
-00:00:25,011 --> 00:00:28,699
-code lives: the working directory, the staging area,
+00:00:24,515 --> 00:00:25,852
+on your resume.
 
 11
-00:00:28,699 --> 00:00:31,699
-the local repository, and GitHub.
+00:00:25,852 --> 00:00:28,852
+Choose Philippines, and click Continue.
 
 12
-00:00:32,375 --> 00:00:34,500
-Open the clinic booking folder and type git
+00:00:29,527 --> 00:00:31,615
+GitHub emails you a code.
 
 13
-00:00:34,500 --> 00:00:38,163
-init. That turns the folder into a repository.
+00:00:31,615 --> 00:00:33,940
+Type it in to confirm your address.
 
 14
-00:00:38,163 --> 00:00:41,088
-Then create a README file, and run git
+00:00:33,940 --> 00:00:37,152
+After you sign in, set up two-factor authentication
 
 15
-00:00:41,088 --> 00:00:46,000
-status. The README is untracked, shown in red.
+00:00:37,152 --> 00:00:38,977
+with an authenticator app.
 
 16
-00:00:46,000 --> 00:00:49,000
-It exists only in the working directory.
+00:00:38,977 --> 00:00:42,752
+GitHub requires it for anyone who contributes code.
 
 17
-00:00:49,727 --> 00:00:53,052
-Now run git add README dot md, and
+00:00:43,478 --> 00:00:45,991
+Now open Visual Studio Code.
 
 18
-00:00:53,052 --> 00:00:54,940
-check git status again.
+00:00:45,991 --> 00:00:48,841
+This screen is a simulation, but every command
 
 19
-00:00:54,940 --> 00:00:57,490
-The file is now green, under changes to
+00:00:48,841 --> 00:00:50,703
+prints real Git output.
 
 20
-00:00:57,490 --> 00:01:00,902
-be committed. It moved to the staging area.
+00:00:50,703 --> 00:00:52,803
+On the left is the Explorer.
 
 21
-00:01:01,553 --> 00:01:03,241
-Commit it with a clear message:
+00:00:52,803 --> 00:00:54,816
+At the bottom is the terminal.
 
 22
-00:01:03,241 --> 00:01:06,978
-git commit, dash m, Add README.
+00:00:54,816 --> 00:00:56,716
+Across the top are the four places your
 
 23
-00:01:06,978 --> 00:01:09,553
-Git saves the snapshot in your local repository
+00:00:56,716 --> 00:01:00,278
+code lives: the working directory, the staging area,
 
 24
-00:01:09,553 --> 00:01:11,753
-and gives it a short ID.
+00:01:00,278 --> 00:01:03,178
+the local repository, and GitHub.
 
 25
-00:01:12,404 --> 00:01:15,329
-Create index dot html with the heading Clinic
+00:01:03,854 --> 00:01:06,004
+Open the clinic booking folder and type git
 
 26
-00:01:15,329 --> 00:01:17,654
-Booking, and save with Control S.
+00:01:06,004 --> 00:01:09,667
+init. That turns the folder into a repository.
 
 27
-00:01:17,654 --> 00:01:19,129
-Then add it and commit it with the
+00:01:09,667 --> 00:01:12,992
+Then create a README.md file, and run git
 
 28
-00:01:19,129 --> 00:01:22,104
-message: Add home page.
+00:01:12,992 --> 00:01:18,129
+status. The README.md is untracked, shown in red.
 
 29
-00:01:22,779 --> 00:01:24,779
-Add a paragraph with the clinic hours and
+00:01:18,129 --> 00:01:21,129
+It exists only in the working directory.
 
 30
-00:01:24,779 --> 00:01:28,842
-save. Git status shows index dot html as
+00:01:21,855 --> 00:01:25,218
+Now run git add README.md, and check git
 
 31
-00:01:28,842 --> 00:01:30,854
-modified, in red:
+00:01:25,218 --> 00:01:28,493
+status again. The file is now green, under
 
 32
-00:01:30,854 --> 00:01:33,054
-the change is not staged yet.
+00:01:28,493 --> 00:01:30,130
+changes to be committed.
 
 33
-00:01:33,054 --> 00:01:35,816
-Because Git already tracks this file, git commit
+00:01:30,130 --> 00:01:32,580
+It moved to the staging area.
 
 34
-00:01:35,816 --> 00:01:37,954
-dash a m stages and commits it in
+00:01:33,231 --> 00:01:34,994
+Commit it with a clear message:
 
 35
-00:01:37,954 --> 00:01:39,429
-one step.
+00:01:34,994 --> 00:01:38,056
+git commit, dash m, Add README.
 
 36
-00:01:40,130 --> 00:01:42,967
-Run git log, dash dash oneline.
+00:01:38,056 --> 00:01:40,756
+Git saves the snapshot in your local repository
 
 37
-00:01:42,967 --> 00:01:45,467
-You see three commits, newest first.
+00:01:40,756 --> 00:01:42,956
+and gives it a short ID.
 
 38
-00:01:45,467 --> 00:01:47,930
-Good messages say what each commit does, so
+00:01:43,607 --> 00:01:46,532
+Create index dot html with the heading Clinic
 
 39
-00:01:47,930 --> 00:01:49,617
-a team lead can read the history at
+00:01:46,532 --> 00:01:48,857
+Booking, and save with Control S.
 
 40
-00:01:49,617 --> 00:01:51,080
-a glance.
+00:01:48,857 --> 00:01:50,332
+Then add it and commit it with the
 
 41
-00:01:51,755 --> 00:01:55,042
-On GitHub, click New repository, name it clinic
+00:01:50,332 --> 00:01:53,307
+message: Add home page.
 
 42
-00:01:55,042 --> 00:01:57,730
-booking, keep it public, and do not add
+00:01:53,982 --> 00:01:55,982
+Add a paragraph with the clinic hours and
 
 43
-00:01:57,730 --> 00:02:01,105
-a README, because you already have one.
+00:01:55,982 --> 00:02:00,045
+save. Git status shows index dot html as
 
 44
-00:02:01,105 --> 00:02:03,180
-GitHub then shows the commands to push an
+00:02:00,045 --> 00:02:02,057
+modified, in red:
 
 45
-00:02:03,180 --> 00:02:05,505
-existing repository.
+00:02:02,057 --> 00:02:04,257
+the change is not staged yet.
 
 46
-00:02:06,154 --> 00:02:08,816
-Copy those three commands into the terminal:
+00:02:04,257 --> 00:02:07,020
+Because Git already tracks this file, git commit
 
 47
-00:02:08,816 --> 00:02:11,179
-add the remote called origin, make sure the
+00:02:07,020 --> 00:02:09,157
+dash a m stages and commits it in
 
 48
-00:02:11,179 --> 00:02:13,717
-branch is main, then push.
+00:02:09,157 --> 00:02:10,632
+one step.
 
 49
-00:02:13,717 --> 00:02:16,342
-The first time, Git Credential Manager opens a
+00:02:11,333 --> 00:02:14,171
+Run git log, dash dash oneline.
 
 50
-00:02:16,342 --> 00:02:18,254
-browser to sign you in.
+00:02:14,171 --> 00:02:16,671
+You see three commits, newest first.
 
 51
-00:02:18,254 --> 00:02:21,629
-GitHub does not accept your account password here.
+00:02:16,671 --> 00:02:19,133
+Good messages say what each commit does, so
 
 52
-00:02:22,305 --> 00:02:24,405
-Refresh the repository page:
+00:02:19,133 --> 00:02:20,820
+a team lead can read the history at
 
 53
-00:02:24,405 --> 00:02:26,455
-your three commits and both files are now
+00:02:20,820 --> 00:02:22,283
+a glance.
 
 54
-00:02:26,455 --> 00:02:30,255
-on GitHub. In the activity, paste this repository
+00:02:22,959 --> 00:02:25,072
+Back in the browser, click the plus button
 
 55
-00:02:30,255 --> 00:02:33,830
-link and your git log output, then submit.
+00:02:25,072 --> 00:02:28,384
+at the top right, then New repository.
 
 56
-00:02:34,506 --> 00:02:37,494
-That's it. Next, in Let's Practice two point
+00:02:29,110 --> 00:02:31,110
+Name it clinic booking, and add a short
 
 57
-00:02:37,494 --> 00:02:39,831
-three, you will learn to use AI coding
+00:02:31,110 --> 00:02:34,135
+description. Keep it Public so your instructor can
 
 58
-00:02:39,831 --> 00:02:42,181
+00:02:34,135 --> 00:02:37,235
+see it. Leave Add a README file unchecked,
+
+59
+00:02:37,235 --> 00:02:39,210
+because you already have one.
+
+60
+00:02:39,210 --> 00:02:42,085
+Then click Create repository.
+
+61
+00:02:42,761 --> 00:02:45,499
+GitHub now shows a quick setup page.
+
+62
+00:02:45,499 --> 00:02:48,036
+You already have a repository on your computer,
+
+63
+00:02:48,036 --> 00:02:49,811
+so use the last box:
+
+64
+00:02:49,811 --> 00:02:52,999
+push an existing repository from the command line.
+
+65
+00:02:52,999 --> 00:02:55,086
+Click the copy button.
+
+66
+00:02:55,712 --> 00:02:57,800
+Paste the commands into the terminal:
+
+67
+00:02:57,800 --> 00:03:00,112
+add the remote called origin, make sure the
+
+68
+00:03:00,112 --> 00:03:02,500
+branch is main, then push.
+
+69
+00:03:02,500 --> 00:03:05,187
+The first time, Git Credential Manager asks you
+
+70
+00:03:05,187 --> 00:03:06,400
+to sign in.
+
+71
+00:03:06,400 --> 00:03:08,675
+Click Sign in with your browser, and approve
+
+72
+00:03:08,675 --> 00:03:11,562
+it. GitHub does not accept your account password
+
+73
+00:03:11,562 --> 00:03:12,712
+here.
+
+74
+00:03:13,387 --> 00:03:15,600
+Refresh the repository page.
+
+75
+00:03:15,600 --> 00:03:19,437
+Your three commits, both files, and your README.md
+
+76
+00:03:19,437 --> 00:03:21,050
+are now on GitHub.
+
+77
+00:03:21,050 --> 00:03:23,750
+In the activity, paste this repository link and
+
+78
+00:03:23,750 --> 00:03:26,837
+your git log output, then submit.
+
+79
+00:03:27,513 --> 00:03:30,501
+That's it. Next, in Let's Practice two point
+
+80
+00:03:30,501 --> 00:03:32,838
+three, you will learn to use AI coding
+
+81
+00:03:32,838 --> 00:03:35,188
 assistants responsibly.

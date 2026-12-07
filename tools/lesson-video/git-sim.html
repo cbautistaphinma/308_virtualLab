@@ -47,10 +47,68 @@
 #gh ul{list-style:none;margin:0;padding:0;border:1px solid #30363d;border-top:0;border-radius:0 0 6px 6px}#gh li{padding:7px 12px;border-top:1px solid #21262d;display:flex;justify-content:space-between;font-size:13px}#gh li span{color:#7d8590}
 #gh .empty{border:1px dashed #30363d;border-radius:6px;padding:14px;color:#7d8590;font-size:13px}
 #gh code{font:12px ui-monospace,monospace;background:#161b22;border-radius:4px;padding:1px 5px;color:#e6edf3}
+
+/* ---- simulated browser (light GitHub) ---- */
+#br{position:fixed;inset:36px 0 0 0;background:#fff;color:#1f2328;display:none;flex-direction:column;font:14px/1.5 -apple-system,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif;z-index:20}
+#br.on{display:flex}
+#br .chrome{background:#dee1e6;padding:8px 10px 0;display:flex;gap:6px}
+#br .tab{background:#fff;border-radius:8px 8px 0 0;padding:7px 14px;font-size:12px;min-width:230px;display:flex;gap:8px;align-items:center;color:#3c4043}
+#br .tab i{width:14px;height:14px;border-radius:50%;background:#1f2328;display:inline-block}
+#br .addr{background:#fff;padding:6px 12px;border-bottom:1px solid #dadce0;display:flex;gap:12px;align-items:center;color:#5f6368;font-size:13px}
+#br .addr .url{flex:1;background:#f1f3f4;border-radius:99px;padding:6px 14px;color:#202124}#br .addr .url b{font-weight:400;color:#5f6368}
+#br .page{flex:1;overflow:hidden;position:relative}
+.gh-head{background:#f6f8fa;border-bottom:1px solid #d1d9e0;height:64px;display:flex;align-items:center;gap:14px;padding:0 18px}
+.gh-mark{width:32px;height:32px;border-radius:50%;background:#1f2328;flex:none;position:relative}.gh-mark::after{content:'';position:absolute;inset:9px;border-radius:50%;background:#f6f8fa}
+.gh-head .crumb{font-weight:600;font-size:14px}.gh-head .sp{flex:1}.gh-search{border:1px solid #d1d9e0;border-radius:6px;padding:5px 10px;color:#59636e;width:300px;font-size:13px}
+.gh-btn{border:1px solid #d1d9e0;background:#f6f8fa;border-radius:6px;padding:5px 12px;font:500 14px inherit;color:#25292e;cursor:pointer}
+.gh-btn.green{background:#1f883d;border-color:#1a7f37;color:#fff;font-weight:600}
+.gh-av{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#54aeff,#8250df)}
+.gh-menu{position:absolute;right:62px;top:56px;width:230px;background:#fff;border:1px solid #d1d9e0;border-radius:12px;box-shadow:0 8px 24px rgba(140,149,159,.2);padding:8px 0;display:none;z-index:2}
+.gh-menu.on{display:block}.gh-menu div{padding:7px 16px;font-size:14px}.gh-menu div.hl{background:#eff2f5}
+.su{display:grid;grid-template-columns:1fr 1fr;height:100%}
+.su-l{background:radial-gradient(circle at 30% 80%,#2a1a6e 0,#0d1117 60%);color:#fff;padding:90px 70px}
+.su-l h1{font-size:40px;line-height:1.15;margin:0 0 14px;font-weight:600}.su-l p{color:#9198a1;font-size:18px;margin:0}
+.su-r{padding:26px 90px;position:relative}.su-r .top{text-align:right;font-size:13px;color:#59636e}.su-r .top a{color:#0969da}
+.su-r h2{font-size:24px;margin:40px 0 18px;font-weight:600}
+.fld{margin-bottom:14px}.fld label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}.fld label b{color:#d1242f}
+.fld input,.fld select{width:100%;border:1px solid #d1d9e0;border-radius:6px;padding:7px 12px;font:14px inherit;background:#fff;color:#1f2328;outline:0}
+.fld input:focus{border-color:#0969da;box-shadow:0 0 0 2px rgba(9,105,218,.3)}
+.fld small{display:block;color:#59636e;font-size:12px;margin-top:5px}.fld small.ok{color:#1a7f37;font-weight:600}
+.su-r .go{width:100%;background:#25292e;color:#fff;border:0;border-radius:6px;padding:9px;font:600 14px inherit;margin-top:6px}
+.su-r .fine{font-size:12px;color:#59636e;margin-top:12px}
+.code8{display:flex;gap:8px;margin:18px 0}.code8 input{width:44px;height:52px;text-align:center;font-size:22px;border:1px solid #d1d9e0;border-radius:6px}
+.nr{max-width:760px;margin:0 auto;padding:30px 0}.nr h1{font-size:24px;font-weight:600;margin:0 0 4px}.nr .lead{color:#59636e;margin:0 0 6px}
+.nr hr{border:0;border-top:1px solid #d1d9e0;margin:16px 0}.nr .row{display:flex;gap:12px;align-items:flex-end}
+.radio{display:flex;gap:10px;align-items:flex-start;margin:10px 0}.radio i{width:16px;height:16px;border-radius:50%;border:1px solid #818b98;flex:none;margin-top:3px}.radio i.on{border:5px solid #0969da}
+.radio div b{display:block}.radio div span{color:#59636e;font-size:13px}
+.chk{display:flex;gap:10px;align-items:center;margin:8px 0}.chk i{width:16px;height:16px;border:1px solid #818b98;border-radius:4px}
+.dd{display:inline-block;border:1px solid #d1d9e0;border-radius:6px;padding:4px 12px;background:#f6f8fa;font-size:13px;margin-right:12px}
+.info{background:#ddf4ff;border:1px solid #54aeff66;border-radius:6px;padding:8px 14px;font-size:13px;margin:12px 0}
+.rp-head{padding:16px 32px 0;border-bottom:1px solid #d1d9e0;background:#f6f8fa}
+.rp-head h2{margin:0 0 14px;font-size:20px;font-weight:400}.rp-head h2 b{color:#0969da;font-weight:600}.rp-head h2 .pub{font-size:12px;border:1px solid #d1d9e0;border-radius:99px;padding:1px 8px;color:#59636e;margin-left:8px;vertical-align:3px}
+.rp-tabs{display:flex;gap:4px;font-size:14px}.rp-tabs span{padding:8px 12px}.rp-tabs .on{border-bottom:2px solid #fd8c73;font-weight:600}
+.rp{max-width:1000px;margin:24px auto;padding:0 20px}
+.qs{border:1px solid #d1d9e0;border-radius:6px}.qs .blue{background:#ddf4ff;padding:16px;border-radius:6px 6px 0 0}
+.qs h3{margin:0 0 10px;font-size:16px}.qs .urlbox{display:flex;gap:8px;align-items:center;font-size:13px}.qs .urlbox code{flex:1;background:#fff;border:1px solid #d1d9e0;border-radius:6px;padding:5px 10px;font:13px ui-monospace,monospace}
+.qs .part{padding:16px;border-top:1px solid #d1d9e0}.qs pre{background:#f6f8fa;border-radius:6px;padding:12px 16px;margin:8px 0 0;font:13px/1.6 ui-monospace,monospace;position:relative}
+.qs pre .cp{position:absolute;right:10px;top:10px;border:1px solid #d1d9e0;background:#fff;border-radius:6px;padding:2px 8px;font:12px inherit}
+.files{border:1px solid #d1d9e0;border-radius:6px;margin-top:12px}.files .hd{background:#f6f8fa;padding:12px 16px;display:flex;justify-content:space-between;font-size:13px;border-bottom:1px solid #d1d9e0;border-radius:6px 6px 0 0}
+.files .f{display:grid;grid-template-columns:240px 1fr 120px;padding:8px 16px;border-top:1px solid #d1d9e0;font-size:14px}.files .f:first-of-type{border-top:0}.files .f span{color:#59636e}
+.readme{border:1px solid #d1d9e0;border-radius:6px;margin-top:16px}.readme .hd{padding:10px 16px;border-bottom:1px solid #d1d9e0;font-weight:600;font-size:14px}.readme h1{margin:16px;font-size:30px;border-bottom:1px solid #d1d9e0;padding-bottom:8px}
+#gcm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:440px;background:#fff;color:#1f2328;border-radius:10px;box-shadow:0 20px 60px rgba(0,0,0,.5);z-index:30;display:none;font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+#gcm.on{display:block}#gcm .t{background:#f3f3f3;border-radius:10px 10px 0 0;padding:8px 14px;font-size:12px;display:flex;justify-content:space-between}
+#gcm .b{padding:26px 34px;text-align:center}#gcm h3{margin:10px 0 4px;font-size:20px}#gcm p{color:#59636e;margin:0 0 18px}
+#gcm .gh-btn{display:block;width:100%;margin-top:10px}
+.done{text-align:center;padding-top:140px}.done h1{font-size:28px;margin:12px 0 6px}.done p{color:#59636e}
 </style>
 </head>
 <body>
-<div id="title"><span>clinic-booking — Visual Studio Code</span><span class="sim">Simulated for teaching · real git output</span></div>
+<div id="title"><span id="appname">clinic-booking — Visual Studio Code</span><span class="sim">Simulated for teaching · real git output</span></div>
+
+<div id="br"><div class="chrome"><div class="tab"><i></i><span id="br-title">GitHub</span></div></div>
+<div class="addr"><span>←&nbsp; →&nbsp; ⟳</span><div class="url" id="br-url"></div></div><div class="page" id="br-page"></div></div>
+<div id="gcm"><div class="t"><span>Git Credential Manager</span><span>✕</span></div><div class="b"><div class="gh-mark" style="margin:0 auto;background:#1f2328"></div>
+<h3>Connect to GitHub</h3><p>Sign in to authorize Git to push to github.com</p><button class="gh-btn green" id="gcm-go">Sign in with your browser</button><button class="gh-btn">Sign in with a code</button></div></div>
 <div id="win">
   <div id="act"><i class="on"></i><i></i><i></i><i></i></div>
   <div id="exp"><h4>EXPLORER</h4><div class="proj">clinic-booking</div><div id="files"></div></div>
@@ -114,7 +172,7 @@ function run(line) {
   else if (m === 'git log --oneline') r = S.commits.slice().reverse().map((c, i) => `<span class="y">${c.id.slice(0, 7)}</span> ${i === 0 ? '<span class="y">(</span><span class="g" style="color:#4fc1ff">HEAD -&gt; </span><span class="g">main</span>' + (S.pushed === S.commits.length && S.remote ? '<span class="y">, </span><span class="r">origin/main</span>' : '') + '<span class="y">)</span> ' : ''}${esc(c.msg)}`).join('\n');
   else if ((r = m.match(/^git remote add origin (\S+)$/))) { S.remote = r[1]; r = ''; }
   else if (m === 'git branch -M main') r = '';
-  else if (m === 'git push -u origin main') r = push();
+  else if (m === 'git push -u origin main') { if (S.authed) r = push(); else { S.pending = true; $('#gcm').classList.add('on'); r = ''; } }
   else r = `<span class="r">${esc(m.split(' ')[0])}: command not found</span>`;
   if (r) print(r);
   render();
@@ -147,7 +205,7 @@ function commit(msg, all) {
 }
 function push() {
   const n = 3 * S.commits.length;
-  S.pushed = S.commits.length; gh(true);
+  S.pushed = S.commits.length;
   return `Enumerating objects: ${n}, done.\nCounting objects: 100% (${n}/${n}), done.\nDelta compression using up to 8 threads\nCompressing objects: 100% (${n - 3}/${n - 3}), done.\nWriting objects: 100% (${n}/${n}), 846 bytes | 846.00 KiB/s, done.\nTotal ${n} (delta 1), reused 0 (delta 0), pack-reused 0 (from 0)\nTo ${esc(S.remote)}\n * [new branch]      main -&gt; main\nbranch 'main' set up to track 'origin/main'.`;
 }
 function gh(show) {
@@ -160,7 +218,57 @@ function gh(show) {
 function openFile(f) { if (!(f in S.files)) S.files[f] = ''; S.open = f; $('#editor').value = S.files[f]; render(); }
 function save() { if (!S.open) return; S.files[S.open] = $('#editor').value; render(); const s = $('#saved'); s.classList.add('on'); setTimeout(() => s.classList.remove('on'), 1200); }
 $('#cmd').addEventListener('input', e => { const v = e.target.value; if (!v.includes('\n')) return; e.target.value = ''; run(v.replace(/\n.*/s, '')); });
-window.sim = {run, openFile, save, gh, focusCmd: () => $('#cmd').focus(), focusEditor: () => { const a = $('#editor'); a.focus(); a.setSelectionRange(a.value.length, a.value.length); },
+
+// ---- simulated browser screens ----
+const head = (crumb) => `<div class="gh-head"><div class="gh-mark"></div><span class="crumb">${crumb || 'Dashboard'}</span><span class="sp"></span><span class="gh-search">Type / to search</span><button class="gh-btn" id="plus">+ ▾</button><div class="gh-av"></div>
+<div class="gh-menu" id="plusmenu"><div id="mi-new">New repository</div><div>Import repository</div><div>New codespace</div><div>New gist</div><div>New organization</div></div></div>`;
+const SCREENS = {
+  signup: ['github.com/signup', 'Sign up for GitHub · GitHub', `<div class="su"><div class="su-l"><h1>Create your free account</h1><p>Explore GitHub's core features for individuals and organizations.</p></div>
+    <div class="su-r"><div class="top">Already have an account? <a>Sign in →</a></div><h2>Sign up for GitHub</h2>
+    <div class="fld"><label>Email<b>*</b></label><input id="su-email" placeholder="Email"></div>
+    <div class="fld"><label>Password<b>*</b></label><input id="su-pass" type="password" placeholder="Password"><small>Password should be at least 15 characters OR at least 8 characters including a number and a lowercase letter.</small></div>
+    <div class="fld"><label>Username<b>*</b></label><input id="su-user" placeholder="Username"><small id="su-uhint">Username may only contain alphanumeric characters or single hyphens, and cannot begin or end with a hyphen.</small></div>
+    <div class="fld"><label>Your Country/Region<b>*</b></label><select><option>Philippines</option></select></div>
+    <button class="go" id="su-go">Continue ›</button><p class="fine">By creating an account, you agree to the Terms of Service. For more information about GitHub's privacy practices, see the GitHub Privacy Statement.</p></div></div>`],
+  verify: ['github.com/account_verifications', 'Confirm your email · GitHub', `<div class="su"><div class="su-l"><h1>Create your free account</h1><p>Explore GitHub's core features for individuals and organizations.</p></div>
+    <div class="su-r"><h2>Confirm your email address</h2><p>We sent a code to <b>juan.dc@example.com</b>. Enter it below.</p>
+    <div class="code8">${'<input maxlength="1">'.repeat(8)}</div><button class="go" id="vf-go">Continue ›</button><p class="fine">Didn't get the code? Check your spam folder, then Resend.</p></div></div>`],
+  dash: ['github.com', 'GitHub', head() + `<div style="display:grid;grid-template-columns:300px 1fr;height:calc(100% - 64px)"><div style="border-right:1px solid #d1d9e0;padding:20px">
+    <div style="display:flex;justify-content:space-between;align-items:center"><b>Top repositories</b><button class="gh-btn green" id="side-new">New</button></div>
+    <input class="gh-search" style="width:100%;margin-top:12px" placeholder="Find a repository…"><p style="color:#59636e;font-size:13px">You don't have any repositories yet.</p></div>
+    <div style="padding:28px 40px"><h2 style="margin:0 0 6px;font-weight:600">Welcome to GitHub, juan-dc!</h2><p style="color:#59636e">Start a new repository, or explore what other developers are building.</p></div></div>`],
+  newrepo: ['github.com/new', 'New repository · GitHub', head('New repository') + `<div class="nr"><h1>Create a new repository</h1><p class="lead">A repository contains all project files, including the revision history. Already have a project repository elsewhere? <a style="color:#0969da">Import a repository.</a></p>
+    <p style="font-size:12px;color:#59636e;font-style:italic">Required fields are marked with an asterisk (*).</p><hr>
+    <div class="row"><div class="fld" style="width:200px"><label>Owner<b>*</b></label><span class="dd" style="display:block;padding:7px 12px">👤 juan-dc ▾</span></div><span style="font-size:22px;padding-bottom:18px">/</span>
+    <div class="fld" style="flex:1"><label>Repository name<b>*</b></label><input id="nr-name"></div></div><small id="nr-ok" style="display:block;margin-top:-8px;color:#1a7f37;font-weight:600;visibility:hidden">✓ clinic-booking is available.</small>
+    <p style="font-size:13px;color:#59636e">Great repository names are short and memorable.</p>
+    <div class="fld"><label>Description <span style="font-weight:400;color:#59636e">(optional)</span></label><input id="nr-desc"></div><hr>
+    <div class="radio"><i class="on"></i><div><b>Public</b><span>Anyone on the internet can see this repository. You choose who can commit.</span></div></div>
+    <div class="radio"><i></i><div><b>Private</b><span>You choose who can see and commit to this repository.</span></div></div><hr>
+    <b>Initialize this repository with:</b><div class="chk" id="nr-readme"><i></i>Add a README file</div>
+    <div style="margin:10px 0"><span class="dd">.gitignore template: None ▾</span><span class="dd">License: None ▾</span></div>
+    <div class="info">ⓘ You are creating a public repository in your personal account.</div><button class="gh-btn green" id="nr-go">Create repository</button></div>`],
+  setup: ['github.com/juan-dc/clinic-booking', 'juan-dc/clinic-booking', head('juan-dc / clinic-booking') + `<div class="rp-head"><h2>juan-dc / <b>clinic-booking</b><span class="pub">Public</span></h2><div class="rp-tabs"><span class="on">Code</span><span>Issues</span><span>Pull requests</span><span>Actions</span><span>Projects</span><span>Security</span><span>Insights</span><span>Settings</span></div></div>
+    <div class="rp"><div class="qs"><div class="blue"><h3>Quick setup — if you've done this kind of thing before</h3><div class="urlbox"><span class="dd">HTTPS</span><code>https://github.com/juan-dc/clinic-booking.git</code></div></div>
+    <div class="part"><h3>…or create a new repository on the command line</h3><pre>echo "# clinic-booking" >> README.md\ngit init\ngit add README.md\ngit commit -m "first commit"\ngit branch -M main\ngit remote add origin https://github.com/juan-dc/clinic-booking.git\ngit push -u origin main<span class="cp">⧉</span></pre></div>
+    <div class="part" id="qs-push"><h3>…or push an existing repository from the command line</h3><pre>git remote add origin https://github.com/juan-dc/clinic-booking.git\ngit branch -M main\ngit push -u origin main<span class="cp" id="qs-copy">⧉</span></pre></div></div></div>`],
+  authdone: ['github.com/login/oauth/authorize', 'Authentication succeeded', `<div class="done"><div class="gh-mark" style="margin:0 auto;width:56px;height:56px"></div><h1>Authentication Succeeded</h1><p>You may now close this tab and return to the application.</p></div>`],
+  repo: ['github.com/juan-dc/clinic-booking', 'juan-dc/clinic-booking', head('juan-dc / clinic-booking') + `<div class="rp-head"><h2>juan-dc / <b>clinic-booking</b><span class="pub">Public</span></h2><div class="rp-tabs"><span class="on">Code</span><span>Issues</span><span>Pull requests</span><span>Actions</span><span>Projects</span><span>Security</span><span>Insights</span><span>Settings</span></div></div>
+    <div class="rp"><span class="dd">⑂ main ▾</span><div class="files"><div class="hd"><span><b>juan-dc</b> Add clinic hours</span><span id="rp-commits">🕘 3 Commits</span></div>
+    <div class="f"><b style="font-weight:400">📄 README.md</b><span>Add README</span><span>now</span></div><div class="f"><b style="font-weight:400">📄 index.html</b><span>Add clinic hours</span><span>now</span></div></div>
+    <div class="readme"><div class="hd">README</div><h1>Clinic Booking</h1></div></div>`],
+};
+function browser(name) {
+  const br = $('#br');
+  $('#appname').textContent = name ? 'Google Chrome' : 'clinic-booking — Visual Studio Code';
+  if (!name) { br.classList.remove('on'); return; }
+  const [url, title, html] = SCREENS[name];
+  $('#br-url').innerHTML = 'https://' + url.replace(/^([^/]+)/, '<span>$1</span><b>') + '</b>';
+  $('#br-title').textContent = title; $('#br-page').innerHTML = html; br.classList.add('on');
+  const pl = $('#plus'); if (pl) pl.onclick = () => $('#plusmenu').classList.toggle('on');
+}
+window.sim = {auth: () => { S.authed = true; $('#gcm').classList.remove('on'); if (S.pending) { S.pending = false; print(push()); render(); } }, browser, gcm: on => $('#gcm').classList.toggle('on', on), focus: sel => { const e = document.querySelector(sel); e.focus(); }, menu: () => { $('#plusmenu').classList.add('on'); setTimeout(() => $('#mi-new').classList.add('hl'), 500); }, avail: () => { $('#nr-ok').style.visibility = 'visible'; },
+  run, openFile, save, gh, focusCmd: () => $('#cmd').focus(), focusEditor: () => { const a = $('#editor'); a.focus(); a.setSelectionRange(a.value.length, a.value.length); },
   caret: after => { const a = $('#editor'); a.focus(); const i = a.value.indexOf(after); const p = i < 0 ? a.value.length : i + after.length; a.setSelectionRange(p, p); }};
 render(); first = false; $('#cmd').focus();
 </script>
