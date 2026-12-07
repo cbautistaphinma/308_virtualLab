@@ -174,10 +174,193 @@ function checklist(lab) {
     label.textContent = results.filter(Boolean).length + ' of ' + lab.tasks.length + ' tasks · ' + score + '%';
   }};
 }
-function lessonPanel(lab) {
-  return h('div', {class: 'lesson'}, lab.objectives && lab.objectives.length ? [h('h3', {}, 'Objectives'),
-    h('ul', {}, lab.objectives.map(o => h('li', {}, rich(o))))] : null,
-  (lab.lesson || []).map(s => h('section', {}, h('h3', {}, s.h), h('p', {}, rich(s.p)), s.code ? h('pre', {}, s.code) : null)));
+// ================= animated lesson diagrams =================
+// Step-by-step: plays once when scrolled into view; Back / Next / Replay / Expand. No motion if the
+// student's device asks for reduced motion.
+const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const DIAGRAMS = {
+  'request-flow': {
+    title: 'The request journey',
+    build() {
+      const nodes = [['browser', 'Browser', 'your laptop or phone'], ['dns', 'DNS resolver', 'finds the IP'], ['server', 'Web server', 'api.github.com']];
+      return h('div', {class: 'dg-flow'},
+        h('div', {class: 'dg-nodes'}, nodes.map(([k, t, s]) => h('div', {class: 'dg-node', 'data-k': k}, icon(k), h('strong', {}, t), h('span', {}, s)))),
+        h('div', {class: 'dg-track'}, h('span', {class: 'dg-lock'}, icon('lock'), 'encrypted'), h('span', {class: 'dg-packet'})));
+    },
+    steps: [
+      {text: 'You type `https://api.github.com/users/octocat` and press Enter.', on: ['browser']},
+      {text: 'The browser asks **DNS**: what is the IP address of `api.github.com`?', on: ['browser', 'dns'], packet: [0, 1, 'api.github.com ?']},
+      {text: 'DNS answers with the server\'s **IP address**.', on: ['dns', 'browser'], packet: [1, 0, 'IP address']},
+      {text: 'The browser connects to port `443` and runs the **TLS handshake**. From now on everything is encrypted.', on: ['browser', 'server'], packet: [0, 2, 'TLS handshake'], lock: true},
+      {text: 'Over the encrypted connection it sends the **request**.', on: ['browser', 'server'], packet: [0, 2, 'GET /users/octocat'], lock: true},
+      {text: 'The server sends the **response**: status code, headers and body.', on: ['server', 'browser'], packet: [2, 0, '200 OK + JSON'], lock: true},
+      {text: 'The browser shows the result, then requests every CSS, JavaScript and image file it needs.', on: ['browser'], lock: true},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-node').forEach(n => n.classList.toggle('on', st.on.includes(n.dataset.k)));
+      stage.classList.toggle('secure', !!st.lock);
+      const p = stage.querySelector('.dg-packet');
+      if (!st.packet) { p.classList.remove('show'); return; }
+      const pos = i => (i * 2 + 1) / 6 * 100;
+      const [from, to, label] = st.packet;
+      p.textContent = label;
+      p.classList.toggle('back', to < from);
+      const at = n => { p.style.left = pos(n) + '%'; p.style.transform = 'translateX(-' + pos(n) + '%)'; };
+      p.style.transition = 'none'; at(from); p.classList.add('show');
+      void p.offsetWidth;
+      p.style.transition = ''; at(to);
+    },
+  },
+  'url-anatomy': {
+    title: 'Parts of a URL',
+    build() {
+      const parts = [['scheme', 'https'], ['', '://'], ['host', 'api.github.com'], ['port', ':443'], ['path', '/users/octocat/repos'], ['query', '?per_page=5'], ['frag', '#top']];
+      return h('div', {class: 'dg-url'}, h('div', {class: 'dg-url-line'}, parts.map(([k, t]) => h('span', {'data-k': k}, t))), h('div', {class: 'dg-url-tag'}));
+    },
+    steps: [
+      {text: 'A URL tells the browser **how**, **where** and **what** to request.', k: '*'},
+      {text: '**Scheme**: the protocol. `https` means HTTP inside TLS.', k: 'scheme', tag: 'scheme'},
+      {text: '**Host**: the server name. DNS turns it into an IP address.', k: 'host', tag: 'host'},
+      {text: '**Port**: `443` is the default for HTTPS, so browsers usually hide it.', k: 'port', tag: 'port'},
+      {text: '**Path**: which resource on the server you want.', k: 'path', tag: 'path'},
+      {text: '**Query string**: extra options, as `name=value` pairs.', k: 'query', tag: 'query'},
+      {text: '**Fragment**: a spot inside the page. It stays in the browser and is **never sent** to the server.', k: 'frag', tag: 'fragment · not sent'},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-url-line span').forEach(s => {
+        s.classList.toggle('on', st.k === '*' ? !!s.dataset.k : s.dataset.k === st.k);
+        s.classList.toggle('dim', st.k !== '*' && s.dataset.k !== st.k);
+      });
+      const tag = stage.querySelector('.dg-url-tag');
+      tag.textContent = st.tag || '';
+      tag.classList.toggle('show', !!st.tag);
+      tag.classList.toggle('warn', st.k === 'frag');
+    },
+  },
+  'tls-handshake': {
+    title: 'TLS 1.3 handshake',
+    build() {
+      const msgs = [['c', 'ClientHello', 'ciphers I support + my key share'], ['s', 'ServerHello', 'chosen cipher + server key share'],
+        ['s', 'Certificate', 'signed by a trusted CA'], ['s', 'Finished', 'handshake checksum'], ['c', 'Finished', 'handshake checksum'],
+        ['both', 'Encrypted HTTP', 'POST /login · 200 OK …']];
+      return h('div', {class: 'dg-tls'},
+        h('div', {class: 'dg-tls-head'}, h('span', {}, icon('browser'), 'Browser'), h('span', {}, 'Server', icon('server'))),
+        msgs.map(([dir, t, s]) => h('div', {class: 'dg-msg ' + dir}, h('div', {class: 'dg-arrow'}), h('div', {class: 'dg-msg-text'}, h('strong', {}, t), h('span', {}, s)))));
+    },
+    steps: [
+      {text: 'The browser has connected to port `443`. Before any HTTP, both sides must agree on secret keys.', n: 0},
+      {text: '**ClientHello**: the browser lists the ciphers it supports and sends its key share.', n: 1},
+      {text: '**ServerHello**: the server picks a cipher and sends its own key share.', n: 2},
+      {text: 'The server sends its **certificate**. The browser checks: signed by a trusted CA, matches the domain, not expired.', n: 3},
+      {text: 'Both sides compute the same session keys from the two key shares. The server confirms with **Finished**.', n: 4},
+      {text: 'The browser confirms too. TLS 1.3 needs only **one round trip**.', n: 5},
+      {text: 'Now normal HTTP flows, but **encrypted**: someone on the same Wi-Fi sees only scrambled bytes.', n: 6},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-msg').forEach((m, i) => { m.classList.toggle('show', i < st.n); m.classList.toggle('cur', i === st.n - 1); });
+    },
+  },
+  'http-versions': {
+    title: 'HTTP/1.1 vs HTTP/2 vs HTTP/3',
+    build() {
+      return h('div', {class: 'dg-ver'}, ['h1', 'h2', 'h3'].map(k => h('div', {class: 'dg-lane', 'data-k': k},
+        h('strong', {}, {h1: 'HTTP/1.1', h2: 'HTTP/2', h3: 'HTTP/3'}[k]),
+        h('div', {class: 'dg-bars'}, [0, 1, 2, 3].map(i => h('span', {}, ['page', 'style.css', 'app.js', 'logo.png'][i]))))),
+      h('div', {class: 'dg-legend'}, h('span', {class: 'stall'}), 'waiting because a packet was lost'));
+    },
+    steps: [
+      {text: '**HTTP/1.1**: one request at a time per connection. Each file waits for the one before it.', show: ['h1'], bars: {h1: [[0, 23], [25, 23], [50, 23], [75, 23]]}},
+      {text: '**HTTP/2**: many requests share one connection at the same time (multiplexing). Much faster.', show: ['h1', 'h2'], bars: {h2: [[0, 44], [2, 46], [4, 42], [6, 45]]}},
+      {text: 'But HTTP/2 runs on TCP: if **one packet is lost**, every request on the connection waits.', show: ['h1', 'h2'], bars: {h2: [[0, 66, 1], [2, 68, 1], [4, 64, 1], [6, 67, 1]]}},
+      {text: '**HTTP/3** runs on QUIC (UDP): a lost packet only delays **its own** request. Better on mobile data.', show: ['h1', 'h2', 'h3'], bars: {h3: [[0, 44], [2, 68, 1], [4, 42], [6, 45]]}},
+      {text: 'Your code does not change: methods, headers and status codes mean the same in all three.', show: ['h1', 'h2', 'h3']},
+    ],
+    apply(stage, st) {
+      const bars = Object.assign({}, ...this.steps.slice(0, this.steps.indexOf(st) + 1).map(s => s.bars || {}));
+      stage.querySelectorAll('.dg-lane').forEach(l => {
+        const k = l.dataset.k, on = st.show.includes(k);
+        l.classList.toggle('show', on);
+        l.querySelectorAll('.dg-bars span').forEach((b, i) => {
+          const v = on && bars[k] ? bars[k][i] : [0, 0];
+          b.style.left = v[0] + '%'; b.style.width = v[1] + '%'; b.classList.toggle('stall', !!v[2]);
+        });
+      });
+    },
+  },
+  'status-classes': {
+    title: 'Status code classes in the clinic API',
+    build() {
+      const rows = [['1', '1xx', 'Informational', 'Rare in apps: "keep going"'], ['2', '2xx', 'Success', '201 Created: appointment booked'],
+        ['3', '3xx', 'Redirection', '301: http:// sent to https://'], ['4', '4xx', 'Client error', '409 Conflict: the 9:30 slot is taken'],
+        ['5', '5xx', 'Server error', '503: server under maintenance']];
+      return h('div', {class: 'dg-codes'}, rows.map(([k, c, n, e]) => h('div', {class: 'dg-code c' + k, 'data-k': k}, h('b', {}, c), h('strong', {}, n), h('span', {}, e))));
+    },
+    steps: [
+      {text: 'The **first digit** of a status code tells the app what kind of answer it got.', k: '*'},
+      {text: '`1xx` informational: the server is still working. You will rarely handle these.', k: '1'},
+      {text: '`2xx` success: it worked. `200` read OK, `201` something was created.', k: '2'},
+      {text: '`3xx` redirection: look somewhere else. Used to move every `http://` visitor to `https://`.', k: '3'},
+      {text: '`4xx` client error: the **request** was wrong (not logged in, not allowed, not found, slot taken).', k: '4'},
+      {text: '`5xx` server error: the **server** failed. Not the user\'s fault: log it and fix it.', k: '5'},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-code').forEach(r => { r.classList.toggle('on', st.k === '*' || r.dataset.k === st.k); r.classList.toggle('dim', st.k !== '*' && r.dataset.k !== st.k); });
+    },
+  },
+};
+function diagram(name, big) {
+  const d = DIAGRAMS[name];
+  if (!d) return null;
+  const stage = d.build();
+  const cap = h('p', {class: 'dg-cap', 'aria-live': 'polite'});
+  const count = h('span', {class: 'dg-count'});
+  let i = 0, timer = null, played = false, touched = false;
+  const prev = h('button', {type: 'button', class: 'ghost sm', 'aria-label': 'Previous step'}, '‹');
+  const next = h('button', {type: 'button', class: 'ghost sm', 'aria-label': 'Next step'}, '›');
+  const show = n => {
+    i = Math.max(0, Math.min(d.steps.length - 1, n));
+    d.apply(stage, d.steps[i]);
+    cap.replaceChildren(...rich(d.steps[i].text).flat(9));
+    count.textContent = 'Step ' + (i + 1) + ' of ' + d.steps.length;
+    prev.disabled = i === 0; next.disabled = i === d.steps.length - 1;
+  };
+  const stop = () => { clearInterval(timer); timer = null; };
+  const play = () => {
+    stop(); show(0);
+    if (reduceMotion()) return;
+    timer = setInterval(() => { if (!el.isConnected || i >= d.steps.length - 1) { stop(); return; } show(i + 1); }, 3200);
+  };
+  prev.onclick = () => { touched = true; stop(); show(i - 1); };
+  next.onclick = () => { touched = true; stop(); show(i + 1); };
+  const el = h('figure', {class: 'dg' + (big ? ' big' : '')},
+    big ? null : h('div', {class: 'dg-head'}, h('strong', {}, d.title), h('button', {type: 'button', class: 'ghost sm', title: 'Open larger', onclick: () => { stop(); openDialog(d.title, diagram(name, true)); }}, 'Expand')),
+    stage, cap,
+    h('div', {class: 'dg-ctl'}, prev, count, next, h('button', {type: 'button', class: 'ghost sm', onclick: play}, '↻ Replay')));
+  show(0);
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver(es => {
+      if (!played && es.some(e => e.isIntersecting)) { played = true; io.disconnect(); setTimeout(() => { if (!touched) play(); }, 400); }
+    }, {threshold: 0.4});
+    io.observe(el);
+  }
+  return el;
+}
+function openDialog(title, body, wide) {
+  const dlg = h('dialog', {class: 'dlg' + (wide ? ' wide' : '')},
+    h('div', {class: 'row spread dlg-head'}, h('strong', {}, title), h('button', {type: 'button', class: 'ghost sm', onclick: () => dlg.close()}, 'Close')), body);
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+  document.body.append(dlg);
+  dlg.showModal();
+}
+const videoFrame = src => h('div', {class: 'vid'}, h('iframe', {src, allow: 'autoplay; fullscreen', allowfullscreen: true, title: 'Demonstration video'}));
+function lessonPanel(lab, video) {
+  return h('div', {class: 'lesson'},
+    video ? h('section', {class: 'lesson-video'}, h('h3', {}, 'Demonstration video'), videoFrame(video),
+      h('p', {class: 'small muted'}, 'Narrated, with on-screen steps. Turn on sound, or follow the captions.')) : null,
+    lab.objectives && lab.objectives.length ? [h('h3', {}, 'Objectives'), h('ul', {}, lab.objectives.map(o => h('li', {}, rich(o))))] : null,
+    (lab.lesson || []).map(s => h('section', {}, h('h3', {}, s.h), h('p', {}, rich(s.p)),
+      s.visual ? diagram(s.visual) : null, s.code ? h('pre', {}, s.code) : null)));
 }
 const FILE_NAMES = {html: 'index.html', css: 'style.css', js: 'script.js'};
 function workspace(lab, files, opts) {
@@ -288,6 +471,11 @@ const ICONS = {
   book: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
   mods: '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>',
   roster: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  browser: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 9h20"/><path d="M6 6.5h.01M9 6.5h.01"/>',
+  dns: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20a15 15 0 0 1 0-20"/>',
+  server: '<rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01M6 17h.01"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  play: '<polygon points="6 3 20 12 6 21 6 3"/>',
 };
 function icon(name) {
   const s = document.createElement('span');
@@ -530,10 +718,9 @@ async function studentLab(labId, teacherPreview) {
   const sideTabs = h('div', {}), sideBody = h('div', {}), cache = {};
   const panels = {
     tasks: () => h('div', {}, list.el, lab.tryIt ? h('div', {class: 'notice'}, h('strong', {}, 'Try it: '), rich(lab.tryIt)) : null),
-    lesson: () => h('div', {}, isForm ? h('div', {class: 'notice'}, form.counter) : null, lessonPanel(lab)),
-    video: () => h('iframe', {class: 'video', src: video, allow: 'fullscreen', allowfullscreen: true, title: 'Lesson video'}),
+    lesson: () => h('div', {}, isForm ? h('div', {class: 'notice'}, form.counter) : null, lessonPanel(lab, video)),
   };
-  const sideItems = (isForm ? [['lesson', 'Instructions']] : [['tasks', 'Tasks'], ['lesson', 'Lesson']]).concat(video ? [['video', 'Video']] : []);
+  const sideItems = isForm ? [['lesson', 'Instructions']] : [['tasks', 'Tasks'], ['lesson', 'Lesson']];
   const drawSide = () => {
     sideTabs.replaceChildren(sideItems.length > 1 ? tabs(sideItems, sideTab, id => { sideTab = id; drawSide(); }) : '');
     sideBody.replaceChildren(cache[sideTab] || (cache[sideTab] = panels[sideTab]()));
@@ -558,7 +745,8 @@ async function studentLab(labId, teacherPreview) {
   document.body.classList.add('focus');
   view(
     h('div', {class: 'row spread'}, h('div', {class: 'row'}, h('button', {type: 'button', class: 'ghost',
-      onclick: () => go(teacherPreview ? teacherModules : () => studentModule(lab.module))}, '← ' + (teacherPreview ? 'Modules' : 'Module ' + lab.module)), sideBtn),
+      onclick: () => go(teacherPreview ? teacherModules : () => studentModule(lab.module))}, '← ' + (teacherPreview ? 'Modules' : 'Module ' + lab.module)), sideBtn,
+      video ? h('button', {type: 'button', class: 'demo-btn', onclick: () => openDialog('Demonstration · ' + lab.subtitle, videoFrame(video), true)}, icon('play'), 'Watch demo') : null),
     h('span', {class: 'row'}, compBadge(lab.component), pill(st), assignment ? h('span', {class: 'muted small'}, assignment.open ? fmtDue(assignment.due) : 'Closed') : null)),
     h('header', {class: 'pagehead tight'}, h('span', {class: 'kicker'}, lab.subject + ' · Module ' + lab.module + ' · ' + lab.title), h('h1', {}, lab.subtitle)),
     notices,
