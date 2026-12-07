@@ -168,14 +168,17 @@ function checkerScript(lab, n) {
   return '<script>(function(){var N=' + safeJson(n) + ',T=' + safeJson(tasks) + ';' +
     'function els(s){try{return [].slice.call(document.querySelectorAll(s))}catch(e){return []}}' +
     'function re(m){return new RegExp(m,"i")}' +
-    'function chk(c){if(c.type==="count"){var n=els(c.sel).length;return n>=(c.min==null?1:c.min)&&n<=(c.max==null?1e9:c.max)}' +
+    'function setVal(f,v){var P=f.tagName==="TEXTAREA"?HTMLTextAreaElement:f.tagName==="SELECT"?HTMLSelectElement:HTMLInputElement;var d=Object.getOwnPropertyDescriptor(P.prototype,"value");if(d&&d.set)d.set.call(f,v);else f.value=v}' +
+    // React re-renders after the event returns, so actions wait a moment before their `then` check.
+    'function tick(){return new Promise(function(r){setTimeout(r,' + (lab.react ? 80 : 0) + ')})}' +
+    'async function chk(c){if(c.type==="count"){var n=els(c.sel).length;return n>=(c.min==null?1:c.min)&&n<=(c.max==null?1e9:c.max)}' +
     'if(c.type==="text")return els(c.sel).some(function(e){return re(c.match).test(e.textContent)});' +
     'if(c.type==="style")return els(c.sel).some(function(e){return re(c.match).test(getComputedStyle(e)[c.prop])});' +
     'if(c.type==="console")return (window.__labLogs||[]).some(function(t){return re(c.match).test(t)});' +
-    'if(c.type==="click"){var b=els(c.sel)[0];if(!b)return false;b.click();return c.then.type?chk(c.then):els(c.then.sel).some(function(e){return re(c.then.match).test(e.textContent)})}' +
-    'if(c.type==="input"){var f=els(c.sel)[0];if(!f)return false;f.value=c.value;f.dispatchEvent(new Event("input",{bubbles:true}));f.dispatchEvent(new Event("change",{bubbles:true}));return c.then?chk(c.then):true}' +
+    'if(c.type==="click"){var b=els(c.sel)[0];if(!b)return false;b.click();await tick();return c.then.type?chk(c.then):els(c.then.sel).some(function(e){return re(c.then.match).test(e.textContent)})}' +
+    'if(c.type==="input"){var f=els(c.sel)[0];if(!f)return false;setVal(f,c.value);f.dispatchEvent(new Event("input",{bubbles:true}));f.dispatchEvent(new Event("change",{bubbles:true}));await tick();return c.then?chk(c.then):true}' +
     'return null}' +
-    'function run(){var r=T.map(function(cs){return cs.map(function(c){try{return chk(c)}catch(e){return false}})});parent.postMessage({__lab:N,checks:r},"*")}' +
+    'async function run(){var r=[];for(var i=0;i<T.length;i++){var row=[];for(var j=0;j<T[i].length;j++){var v;try{v=await chk(T[i][j])}catch(e){v=false}row.push(v)}r.push(row)}parent.postMessage({__lab:N,checks:r},"*")}' +
     'function go(){setTimeout(run,' + (lab.react ? 1200 : 300) + ')}if(document.readyState==="complete")go();else window.addEventListener("load",go);})();<\/script>';
 }
 /** Source checks need the raw files, so they run here; DOM/style/console/click checks run in the frame. */
@@ -226,7 +229,7 @@ function runChecks(frame, lab, files) {
         c.type === 'source' ? sourceCheck(c, files) : Boolean(raw && raw[i] && raw[i][j])));
       ok({results, score: Math.round(results.filter(Boolean).length / lab.tasks.length * 100)});
     };
-    const timer = setTimeout(() => done(null), 6000);
+    const timer = setTimeout(() => done(null), lab.react ? 20000 : 6000); // React labs load React + Babel first
     bus.set(n, {win: frame.contentWindow, fn: d => { if (d.checks) done(d.checks); }});
     frame.srcdoc = compose(lab, files, n, true);
   });
@@ -580,6 +583,70 @@ const DIAGRAMS = {
         if (!bk) n++;
       });
       stage.querySelector('.dg-rl-left').textContent = st.drawn ? n + ' slots available' : '(empty)';
+    },
+  },
+  'component-tree': {
+    title: 'Components, props and conditional rendering',
+    build() {
+      const docs = [['c1', 'Dr. Ana Santos', 'Pediatrics', true], ['c2', 'Dr. Ben Reyes', 'Family Medicine', false], ['c3', 'Dr. Carla Lim', 'Dermatology', true]];
+      const node = (k, tag, depth, text) => h('div', {class: 'dg-dom-n', 'data-k': k, style: 'margin-left:' + depth * 18 + 'px'},
+        h('code', {}, tag), text ? h('span', {class: 'dg-dom-t'}, text) : null);
+      return h('div', {class: 'dg-dom'},
+        h('div', {class: 'dg-ct-b dg-ct-page', 'data-k': 'app'}, h('i', {}, 'App'),
+          h('div', {class: 'dg-ct-b', 'data-k': 'header'}, h('i', {}, 'Header'), h('b', {}, 'Our doctors')),
+          h('div', {class: 'dg-ct-b dg-ct-list', 'data-k': 'list'}, h('i', {}, 'DoctorList'),
+            docs.map(d => h('div', {class: 'dg-ct-b dg-ct-card', 'data-k': d[0]}, h('i', {}, 'DoctorCard'), h('b', {}, d[1]), h('span', {}, d[2]),
+              h('em', {class: 'dg-ct-badge' + (d[3] ? '' : ' full')}, d[3] ? 'Available today' : 'Fully booked'))))),
+        h('div', {class: 'dg-dom-side'},
+          h('div', {class: 'dg-dom-tree'}, node('app', '<App>', 0, 'doctors = [ … ]'), node('header', '<Header>', 1), node('list', '<DoctorList>', 1),
+            docs.map(d => node(d[0], '<DoctorCard>', 2, 'name="' + d[1] + '"'))),
+          h('code', {class: 'dg-fg-css'})));
+    },
+    steps: [
+      {text: 'A screen is split into **components**. Each box has one job, and boxes nest inside each other like HTML tags.', on: ['app', 'header', 'list', 'c1', 'c2', 'c3'], css: 'function App() { … }\nfunction Header() { … }\nfunction DoctorCard(props) { … }'},
+      {text: '`App` is the parent. It holds the **data**: an array of doctor objects.', on: ['app'], css: "const doctors = [\n  {id: 1, name: 'Dr. Ana Santos', available: true}, …\n];"},
+      {text: 'Data flows **down** as **props**: the parent gives each `DoctorCard` its own name and specialty. The card only reads them.', on: ['list', 'c1'], css: '<DoctorCard name="Dr. Ana Santos" specialty="Pediatrics" />'},
+      {text: 'One component, used **three times** with different props. `map` turns each doctor into a card, and `key` tells them apart.', on: ['c1', 'c2', 'c3'], css: 'doctors.map(d =>\n  <DoctorCard key={d.id} name={d.name} specialty={d.specialty} />)'},
+      {text: '**Conditional rendering**: each card picks its badge from the `available` prop. Change the data and the badge changes.', on: ['c1', 'c2', 'c3'], badge: true, css: "{available ? 'Available today' : 'Fully booked'}"},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('[data-k]').forEach(el => el.classList.toggle('on', st.on.includes(el.dataset.k)));
+      stage.querySelectorAll('.dg-ct-badge').forEach(b => b.classList.toggle('on', Boolean(st.badge)));
+      stage.querySelector('.dg-dom .dg-fg-css').textContent = st.css;
+    },
+  },
+  'react-state': {
+    title: 'State changes, React re-renders',
+    build() {
+      return h('div', {class: 'dg-rl'},
+        h('div', {class: 'dg-rl-box', 'data-k': 'state'}, h('b', {}, 'state'),
+          ['service', 'name', 'booked'].map(f => h('code', {'data-f': f}))),
+        h('div', {class: 'dg-rl-box dg-rl-fn', 'data-k': 'fn'}, h('b', {}, 'App()'), h('span', {class: 'dg-rl-q'})),
+        h('div', {class: 'dg-rl-box', 'data-k': 'page'}, h('b', {}, 'page'),
+          h('div', {class: 'dg-rs-form'}, h('div', {class: 'dg-rs-chips'}, ['Check-up', 'Vaccination', 'Laboratory'].map(s => h('span', {'data-s': s}, s))),
+            h('span', {class: 'dg-rs-input'}), h('span', {class: 'dg-rs-book'}, 'Book')),
+          h('p', {class: 'dg-rs-done'})));
+    },
+    steps: [
+      {text: 'React calls `App()` with the starting **state**. Nothing is chosen yet, so **Book** is disabled.', on: 'fn', s: null, n: '', b: false, ch: '', fn: 'renders the form'},
+      {text: 'The patient clicks **Vaccination**. Its `onClick` handler calls `setService(\'Vaccination\')`.', on: 'page', s: null, n: '', b: false, ch: '', fn: 'onClick → setService', press: 'Vaccination'},
+      {text: 'The state changed, so React calls `App()` **again**. The new JSX marks the button `active`, and React updates only that part of the page.', on: 'state', s: 'Vaccination', n: '', b: false, ch: 'service', fn: 're-renders'},
+      {text: 'Typing fires `onChange` on every key: `setName(e.target.value)`. A service and a name are set, so **Book** is enabled.', on: 'state', s: 'Vaccination', n: 'Ana Reyes', b: false, ch: 'name', fn: 'onChange → setName'},
+      {text: 'Click **Book**: `setBooked(true)`. Now `App()` returns the confirmation instead of the form. That is **conditional rendering**.', on: 'page', s: 'Vaccination', n: 'Ana Reyes', b: true, ch: 'booked', fn: 'booked ? confirmation : form'},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-rl-box').forEach(b => b.classList.toggle('on', b.dataset.k === st.on));
+      const val = {service: st.s ? "'" + st.s + "'" : 'null', name: "'" + st.n + "'", booked: String(st.b)};
+      stage.querySelectorAll('[data-f]').forEach(c => { c.textContent = c.dataset.f + ': ' + val[c.dataset.f]; c.classList.toggle('bk', c.dataset.f === st.ch); });
+      stage.querySelector('.dg-rl-q').textContent = st.fn;
+      stage.querySelectorAll('.dg-rs-chips span').forEach(c => { c.classList.toggle('active', c.dataset.s === st.s); c.classList.toggle('press', c.dataset.s === st.press); });
+      stage.querySelector('.dg-rs-input').textContent = st.n || 'Your name';
+      stage.querySelector('.dg-rs-input').classList.toggle('empty', !st.n);
+      stage.querySelector('.dg-rs-book').classList.toggle('off', !(st.s && st.n));
+      stage.querySelector('.dg-rs-form').style.display = st.b ? 'none' : '';
+      const done = stage.querySelector('.dg-rs-done');
+      done.style.display = st.b ? '' : 'none';
+      done.textContent = 'Booked: ' + st.s + ' for ' + st.n;
     },
   },
   'status-classes': {
