@@ -818,7 +818,7 @@ async function studentLab(labId, teacherPreview, startStep) {
   let dirty = false, score = 0, saveTimer = null, chain = Promise.resolve(), restored = false;
   const status = h('span', {class: 'muted small', 'aria-live': 'polite'}, sub && sub.savedAt ? 'Saved ' + fmtDate(sub.savedAt) : '');
   const snapshot = () => JSON.stringify({files, answers, reflection});
-  if (editable && !preview) {
+  if (editable && !preview && !boot.user.preview) {   // student view starts fresh every time
     try {
       const local = JSON.parse(localStorage.getItem(storeKey) || 'null');
       if (local && local.t > Date.parse((sub && sub.savedAt) || 0) && local.snap !== snapshot()) {
@@ -843,7 +843,7 @@ async function studentLab(labId, teacherPreview, startStep) {
     if (preview || !editable) return;
     presence.edit();
     dirty = true;
-    try { localStorage.setItem(storeKey, JSON.stringify({snap: snapshot(), t: Date.now()})); } catch (e) { /* ignore */ }
+    if (!boot.user.preview) try { localStorage.setItem(storeKey, JSON.stringify({snap: snapshot(), t: Date.now()})); } catch (e) { /* ignore */ }
     status.textContent = 'Unsaved changes';
     if (!saveTimer) saveTimer = setTimeout(save, 30000);
   }
