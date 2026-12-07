@@ -343,6 +343,37 @@ const DIAGRAMS = {
       });
     },
   },
+  'git-flow': {
+    title: 'Where your code lives in Git',
+    build() {
+      const nodes = [['folder', 'Working dir', 'files you edit'], ['stage', 'Staging', 'next commit'],
+        ['commit', 'Local repo', 'your commits'], ['cloud', 'GitHub', 'remote copy']];
+      return h('div', {class: 'dg-flow'},
+        h('div', {class: 'dg-nodes n4'}, nodes.map(([k, t, sub]) => h('div', {class: 'dg-node', 'data-k': k}, icon(k), h('strong', {}, t), h('span', {}, sub)))),
+        h('div', {class: 'dg-track'}, h('span', {class: 'dg-packet'})));
+    },
+    steps: [
+      {text: 'You edit `index.html` in VS Code. The change exists only in your **working directory**.', on: ['folder']},
+      {text: '`git add index.html` moves the change to the **staging area**: you are choosing what goes into the next snapshot.', on: ['folder', 'stage'], packet: [0, 1, 'git add']},
+      {text: '`git commit -m "Add home page"` saves the staged changes as a **commit** in your local repository.', on: ['stage', 'commit'], packet: [1, 2, 'git commit']},
+      {text: '`git push` uploads your new commits to **GitHub**, where your team and instructor can see them.', on: ['commit', 'cloud'], packet: [2, 3, 'git push']},
+      {text: 'A teammate pushed too. `git pull` brings their commits down and updates your files.', on: ['cloud', 'folder'], packet: [3, 0, 'git pull']},
+      {text: 'Every commit is a snapshot you can return to. `git log --oneline` lists them.', on: ['commit']},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-node').forEach(n => n.classList.toggle('on', st.on.includes(n.dataset.k)));
+      const p = stage.querySelector('.dg-packet');
+      if (!st.packet) { p.classList.remove('show'); return; }
+      const pos = i => (i * 2 + 1) / 8 * 100;
+      const [from, to, label] = st.packet;
+      p.textContent = label;
+      p.classList.toggle('back', to < from);
+      const at = n => { p.style.left = pos(n) + '%'; p.style.transform = 'translateX(-' + pos(n) + '%)'; };
+      p.style.transition = 'none'; at(from); p.classList.add('show');
+      void p.offsetWidth;
+      p.style.transition = ''; at(to);
+    },
+  },
   'status-classes': {
     title: 'Status code classes in the clinic API',
     build() {
@@ -534,6 +565,10 @@ const ICONS = {
   server: '<rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01M6 17h.01"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  stage: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/>',
+  commit: '<circle cx="12" cy="12" r="3"/><path d="M3 12h6"/><path d="M15 12h6"/>',
+  cloud: '<path d="M17.5 19a4.5 4.5 0 0 0 0-9h-1.3A7 7 0 1 0 5 16.3"/><path d="M5 16.3A4 4 0 0 0 8 19h9.5"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
 };
