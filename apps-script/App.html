@@ -278,6 +278,23 @@ const presence = (() => {
 })();
 
 // ================= shell / navigation =================
+const ICONS = {
+  logo: '<path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>',
+  course: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+  grades: '<path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
+  live: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  subs: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  book: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
+  mods: '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>',
+  roster: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+};
+function icon(name) {
+  const s = document.createElement('span');
+  s.className = 'ico';
+  s.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>';
+  return s;
+}
+const initials = name => String(name || '?').replace(/,.*$/, m => ' ' + m.slice(1)).trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 const S = {subject: '', page: ''};
 function drawShell() {
   const u = boot.user;
@@ -291,15 +308,15 @@ function drawShell() {
     : [['course', 'My course'], ['grades', 'My grades']];
   if (!items.some(i => i[0] === S.page)) S.page = items[0][0];
   $('#nav').replaceChildren(
-    h('div', {class: 'brand'}, h('b', {}, 'CITE'), h('span', {}, 'Virtual Lab')),
+    h('div', {class: 'brand'}, h('span', {class: 'logo'}, icon('logo')), h('span', {class: 'brand-text'}, h('b', {}, 'CITE Virtual Lab'), h('span', {}, u.role === 'teacher' ? 'Instructor' : 'Student'))),
     subjects.length > 1 ? h('div', {class: 'subj'}, select(subjects.map(s => [s, s]), S.subject, v => {
       S.subject = v;
       try { localStorage.setItem('lab:subject:' + u.email, v); } catch (e) { /* ignore */ }
       route(S.page);
     })) : h('div', {class: 'subj one'}, S.subject),
-    h('nav', {}, items.map(([id, text]) => h('button', {type: 'button', class: 'navlink' + (id === S.page ? ' on' : ''),
-      'aria-current': id === S.page ? 'page' : null, onclick: () => route(id)}, id === 'live' ? [h('span', {class: 'dot working'}), ' ', text] : text))),
-    h('div', {class: 'me'}, h('strong', {}, u.name), h('span', {}, u.role === 'teacher' ? 'Teacher' : u.email)));
+    h('nav', {}, h('span', {class: 'navlabel'}, u.role === 'teacher' ? 'Teach' : 'Learn'), items.map(([id, text]) => h('button', {type: 'button', class: 'navlink' + (id === S.page ? ' on' : ''),
+      'aria-current': id === S.page ? 'page' : null, onclick: () => route(id)}, icon(id), h('span', {}, text)))),
+    h('div', {class: 'me'}, h('span', {class: 'avatar'}, initials(u.name)), h('span', {class: 'me-text'}, h('strong', {}, u.name), h('span', {}, u.email))));
 }
 function route(page) {
   S.page = page;
@@ -333,14 +350,15 @@ function drawCheckin() {
 function gradeCard(g) {
   const p = boot.passing;
   const keys = ['start', 'practice', 'reflection', 'quiz', 'project'];
-  const fig = v => h('span', {class: 'fig' + (v != null && v < p ? ' low' : '')}, v == null ? '—' : (Math.round(v * 10) / 10).toFixed(1));
-  const sep = () => h('span', {class: 'sep'}, '·');
-  const status = g.status === 'on-track' ? 'On track to pass.' : g.status === 'at-risk' ? 'Below ' + p + ', at risk.' : 'No graded work yet.';
-  return h('section', {class: 'standing'},
-    h('p', {class: 'standing-line'}, h('span', {class: 'lbl'}, 'Grade'), fig(g.final), sep(),
-      h('span', {class: 'lbl'}, 'Effortful'), fig(g.effortful), sep(),
-      h('span', {class: 'lbl'}, 'Mastery'), fig(g.mastery), g.mastery != null && g.mastery < p ? h('span', {class: 'note'}, '(needs ' + p + ')') : null),
-    h('p', {class: 'muted small'}, status + ' Passing is ' + p + ' overall and ' + p + ' in Mastery. Updates as work is graded.'),
+  const bar = (label, v) => h('div', {class: 'gbar'},
+    h('div', {class: 'row spread'}, h('span', {class: 'small muted'}, label), h('span', {class: 'small strong' + (v != null && v < p ? ' low' : '')}, fmtPct(v))),
+    h('div', {class: 'meter'}, h('i', {style: 'width:' + (v || 0) + '%'}), h('b', {style: 'left:' + p + '%', title: 'Passing ' + p + '%'})));
+  const st = g.status === 'on-track' ? pill('graded', 'On track') : g.status === 'at-risk' ? pill('returned', 'At risk') : pill('none', 'No grades yet');
+  return h('section', {class: 'card gradecard'},
+    h('div', {class: 'gc-main'}, h('span', {class: 'small muted'}, 'Current grade'),
+      h('div', {class: 'row'}, h('span', {class: 'big'}, fmtPct(g.final)), st),
+      h('p', {class: 'small muted'}, 'Pass with ' + p + '% overall and ' + p + '% in Mastery.')),
+    h('div', {class: 'gc-bars'}, bar('Effortful Learning · 55%', g.effortful), bar('Mastery · 45%', g.mastery)),
     h('dl', {class: 'comps'}, keys.map(k => {
       const v = (g.components || {})[k];
       return h('div', {}, h('dt', {}, compName(k), h('span', {class: 'w'}, boot.weights[k] + '%')),
@@ -367,15 +385,15 @@ function studentCourse() {
     return h('li', {class: 'toc-mod' + (mine.length ? '' : ' locked')},
       h('button', {type: 'button', class: 'toc-row', onclick: () => go(() => studentModule(m.n))},
         h('span', {class: 'toc-n'}, String(m.n).padStart(2, '0')), h('span', {class: 'toc-title'}, m.title), h('span', {class: 'leader'}),
-        h('span', {class: 'toc-meta'}, mine.length ? done + ' / ' + mine.length + ' done' : 'not open')),
+        h('span', {class: 'toc-meta'}, mine.length ? [h('span', {class: 'meter thin'}, h('i', {style: 'width:' + Math.round(done / mine.length * 100) + '%'})), done + ' / ' + mine.length + ' done'] : pill('none', 'Not open yet'))),
       mine.length ? h('ol', {class: 'toc-acts'}, mine.map(l => h('li', {}, actRow(l)))) : null);
   });
   view(h('div', {id: 'checkin'}),
     h('header', {class: 'pagehead'}, h('span', {class: 'kicker'}, S.subject), h('h1', {}, c.title)),
     gradeCard((boot.grades || {})[S.subject] || {components: {}}),
-    resume ? h('p', {class: 'resume'}, h('span', {class: 'lbl'}, 'Continue'),
+    resume ? h('p', {class: 'resume'}, h('span', {class: 'small muted'}, 'Continue where you left off:'),
       h('button', {type: 'button', class: 'link', onclick: () => go(() => studentLab(resume.id))}, resume.subtitle + ' →')) : null,
-    h('h2', {class: 'section'}, 'Contents'),
+    h('h2', {class: 'section'}, 'Modules'),
     h('ol', {class: 'toc'}, toc));
   drawCheckin();
 }
@@ -384,7 +402,7 @@ function studentModule(n) {
   const labs = myLabs().filter(l => l.module === n);
   view(h('div', {class: 'row'}, h('button', {type: 'button', class: 'ghost', onclick: () => go(studentCourse)}, '← All modules')),
     h('header', {class: 'pagehead'}, h('span', {class: 'kicker'}, S.subject + ' · Module ' + n), h('h1', {}, m.title)),
-    h('section', {class: 'objectives'}, h('span', {class: 'lbl'}, 'By the end of this module you can'), h('ol', {}, m.objectives.map(o => h('li', {}, o)))),
+    h('section', {class: 'card objectives'}, h('h3', {}, 'By the end of this module you can'), h('ol', {}, m.objectives.map(o => h('li', {}, o)))),
     h('h2', {class: 'section'}, 'Activities'),
     labs.length ? h('div', {class: 'acts'}, labs.map(actRow))
       : h('div', {class: 'notice'}, 'No activities are open in this module yet.'));
@@ -516,7 +534,7 @@ async function studentLab(labId, teacherPreview) {
   };
   const sideItems = (isForm ? [['lesson', 'Instructions']] : [['tasks', 'Tasks'], ['lesson', 'Lesson']]).concat(video ? [['video', 'Video']] : []);
   const drawSide = () => {
-    sideTabs.replaceChildren(tabs(sideItems, sideTab, id => { sideTab = id; drawSide(); }));
+    sideTabs.replaceChildren(sideItems.length > 1 ? tabs(sideItems, sideTab, id => { sideTab = id; drawSide(); }) : '');
     sideBody.replaceChildren(cache[sideTab] || (cache[sideTab] = panels[sideTab]()));
   };
   drawSide();
@@ -727,9 +745,9 @@ function teacherModules() {
       catch (e) { toast(errMsg(e), true); }
     };
     const anyOpen = labs.some(l => (boot.assignments.find(a => a.labId === l.id) || {}).open);
-    return h('details', {class: 'panel module', open: anyOpen},
+    return h('details', {class: 'panel module' + (labs.length ? '' : ' empty'), open: anyOpen},
       h('summary', {}, h('span', {class: 'mod-n'}, m.n), h('span', {class: 'mod-body'}, h('strong', {}, m.title),
-        h('span', {class: 'muted small'}, labs.length ? labs.length + ' activities' + (anyOpen ? ' · open' : '') : 'No activities yet'))),
+        h('span', {class: 'muted small'}, labs.length ? labs.length + (labs.length === 1 ? ' activity' : ' activities') + (anyOpen ? ' · open' : '') : 'No activities yet'))),
       labs.length ? h('div', {class: 'row bulk'}, h('span', {class: 'muted small'}, 'Whole module:'), due,
         h('button', {type: 'button', onclick: bulk(true)}, 'Open all'), h('button', {type: 'button', class: 'ghost', onclick: bulk(false)}, 'Close all')) : null,
       labs.map(lab => activityAdmin(lab)));
