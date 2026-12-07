@@ -33,6 +33,7 @@ jobs:
           page = pathlib.Path('web/index.html').read_text().replace('__APPS_SCRIPT_URL__', html.escape(url, quote=True))
           pathlib.Path('site/index.html').write_text(page)
           PY
+          if [ -d videos ]; then cp -R videos site/videos; fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

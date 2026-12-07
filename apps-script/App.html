@@ -353,7 +353,9 @@ function openDialog(title, body, wide) {
   document.body.append(dlg);
   dlg.showModal();
 }
-const videoFrame = src => h('div', {class: 'vid'}, h('iframe', {src, allow: 'autoplay; fullscreen', allowfullscreen: true, title: 'Demonstration video'}));
+const videoFrame = src => h('div', {class: 'vid'}, /\.mp4($|[?#])/.test(src)
+  ? h('video', {src, controls: true, preload: 'metadata', playsinline: true, title: 'Demonstration video'})
+  : h('iframe', {src, allow: 'autoplay; fullscreen', allowfullscreen: true, title: 'Demonstration video'}));
 function lessonPanel(lab, video) {
   return h('div', {class: 'lesson'},
     video ? h('section', {class: 'lesson-video'}, h('h3', {}, 'Demonstration video'), videoFrame(video),
@@ -967,7 +969,7 @@ function activityAdmin(lab) {
     catch (e) { toast(errMsg(e), true); }
     save.disabled = false;
   };
-  const video = h('input', {type: 'url', placeholder: 'Video link (Google Drive or YouTube, optional)', value: boot.media[lab.id] || ''});
+  const video = h('input', {type: 'url', placeholder: lab.video ? 'Uses the course demo video. Paste a Drive or YouTube link to replace it.' : 'Video link (Google Drive or YouTube, optional)', value: boot.media[lab.id] || ''});
   return h('div', {class: 'admin'},
     h('div', {class: 'row spread'}, h('span', {class: 'row'}, compBadge(lab.component), h('strong', {}, lab.subtitle)),
       h('button', {type: 'button', class: 'ghost', onclick: () => go(() => studentLab(lab.id, true))}, 'Preview')),

@@ -4,6 +4,8 @@
  * every caller; the Roster (student directory) and Teachers tabs decide access.
  */
 const DOMAIN_ = 'phinmaed.com';
+/** Course demo videos are published from the GitHub repo (videos/) by the Pages workflow. */
+const VIDEO_BASE_ = 'https://cbautistaphinma.github.io/308_virtualLab/videos/';
 const TABLES_ = {
   teachers: ['Teachers', ['Email', 'Name']],
   assignments: ['Assignments', ['Subject', 'Lab ID', 'Open', 'Due', 'Updated']],
@@ -216,7 +218,7 @@ function labById_(labId) {
 
 function labSummary_(lab) {
   return {id: lab.id, subject: lab.subject, tag: lab.tag, type: lab.type, title: lab.title, subtitle: lab.subtitle,
-    module: lab.module, component: lab.component,
+    module: lab.module, component: lab.component, video: lab.video || '',
     hasKey: lab.type === 'form' && lab.items.some(it => it.kind === 'choice')};
 }
 
@@ -238,7 +240,9 @@ function assignment_(labId) {
 
 function videoFor_(labId) {
   const row = rows_('media').find(r => String(r[0]).trim() === labId);
-  return row ? String(row[1]) : '';
+  if (row && String(row[1]).trim()) return String(row[1]);
+  const lab = LABS_.find(l => l.id === labId);
+  return lab && lab.video ? VIDEO_BASE_ + lab.video : '';
 }
 
 function embedUrl_(url) {

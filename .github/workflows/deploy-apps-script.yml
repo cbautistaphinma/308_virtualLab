@@ -1,0 +1,42 @@
+name: Deploy Apps Script
+# Every push to main that touches apps-script/ updates the live web app in place (same /exec URL).
+# Needs: secret CLASPRC_JSON (contents of ~/.clasprc.json after `clasp login`), variable SCRIPT_ID,
+# variable APPS_SCRIPT_URL (its /s/<id>/exec part is the deployment that gets updated).
+on:
+  push:
+    branches: [main]
+    paths: ['apps-script/**', 'tests/**', '.github/workflows/deploy-apps-script.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: apps-script
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --test tests/server.test.cjs
+      - name: Check setup
+        id: setup
+        env:
+          CLASPRC: ${{ secrets.CLASPRC_JSON }}
+          SCRIPT_ID: ${{ vars.SCRIPT_ID }}
+        run: |
+          if [ -z "$CLASPRC" ] || [ -z "$SCRIPT_ID" ]; then echo "Deploy not set up yet (CLASPRC_JSON / SCRIPT_ID) - skipping."; echo "ready=no" >> "$GITHUB_OUTPUT"; else echo "ready=yes" >> "$GITHUB_OUTPUT"; fi
+      - name: Push and deploy
+        if: steps.setup.outputs.ready == 'yes'
+        env:
+          CLASPRC: ${{ secrets.CLASPRC_JSON }}
+          SCRIPT_ID: ${{ vars.SCRIPT_ID }}
+          APPS_SCRIPT_URL: ${{ vars.APPS_SCRIPT_URL }}
+        run: |
+          set -euo pipefail
+          npm install -g @google/clasp@2.4.2 >/dev/null
+          printf '%s' "$CLASPRC" > ~/.clasprc.json
+          printf '{"scriptId":"%s","rootDir":"apps-script"}' "$SCRIPT_ID" > .clasp.json
+          DEPLOY_ID=$(printf '%s' "$APPS_SCRIPT_URL" | sed -E 's#.*/s/([A-Za-z0-9_-]+)/exec.*#\1#')
+          clasp push --force
+          clasp deploy --deploymentId "$DEPLOY_ID" --description "GitHub ${GITHUB_SHA::7}"
+          rm -f ~/.clasprc.json

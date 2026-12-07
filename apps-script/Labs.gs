@@ -59,6 +59,7 @@ const COURSES_ = {
           },
           {
             id: 'ite308-m1-practice2',
+            video: 'ite308/m1-practice2.mp4',
             component: 'practice',
             name: "Let's Practice 1.2 · Status-code docs for the clinic API",
             type: 'code',
