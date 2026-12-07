@@ -478,6 +478,7 @@ const ICONS = {
   server: '<rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01M6 17h.01"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
 };
 function icon(name) {
   const s = document.createElement('span');
@@ -507,7 +508,8 @@ function drawShell() {
     })) : h('div', {class: 'subj one'}, S.subject),
     h('nav', {}, h('span', {class: 'navlabel'}, u.role === 'teacher' ? 'Teach' : 'Learn'), items.map(([id, text]) => h('button', {type: 'button', class: 'navlink' + (id === S.page ? ' on' : ''),
       'aria-current': id === S.page ? 'page' : null, title: text, onclick: () => route(id)}, icon(id), h('span', {}, text)))),
-    h('div', {class: 'me'}, h('span', {class: 'avatar'}, initials(u.name)), h('span', {class: 'me-text'}, h('strong', {}, u.name), h('span', {}, u.email))));
+    h('div', {class: 'me'}, h('span', {class: 'avatar'}, initials(u.name)), h('span', {class: 'me-text'}, h('strong', {}, u.name), h('span', {}, u.email)),
+      h('a', {class: 'signout', href: 'https://accounts.google.com/Logout', target: '_top', title: 'Sign out of Google (do this on shared lab computers)', 'aria-label': 'Sign out'}, icon('logout'))));
 }
 function route(page) {
   S.page = page;
