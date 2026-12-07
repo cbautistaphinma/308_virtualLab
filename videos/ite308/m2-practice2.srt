@@ -1,0 +1,231 @@
+1
+00:00:00,375 --> 00:00:02,725
+Let's Practice two point two.
+
+2
+00:00:02,725 --> 00:00:05,225
+In this demonstration, you will start the Git
+
+3
+00:00:05,225 --> 00:00:08,675
+repository for our clinic appointment-booking site, make three
+
+4
+00:00:08,675 --> 00:00:11,875
+commits, and publish them to GitHub.
+
+5
+00:00:12,574 --> 00:00:15,362
+This screen is a simulation of Visual Studio
+
+6
+00:00:15,362 --> 00:00:19,024
+Code, but every command prints real Git output.
+
+7
+00:00:19,024 --> 00:00:21,099
+On the left is the Explorer.
+
+8
+00:00:21,099 --> 00:00:23,136
+At the bottom is the terminal.
+
+9
+00:00:23,136 --> 00:00:25,011
+Across the top are the four places your
+
+10
+00:00:25,011 --> 00:00:28,699
+code lives: the working directory, the staging area,
+
+11
+00:00:28,699 --> 00:00:31,699
+the local repository, and GitHub.
+
+12
+00:00:32,375 --> 00:00:34,500
+Open the clinic booking folder and type git
+
+13
+00:00:34,500 --> 00:00:38,163
+init. That turns the folder into a repository.
+
+14
+00:00:38,163 --> 00:00:41,088
+Then create a README file, and run git
+
+15
+00:00:41,088 --> 00:00:46,000
+status. The README is untracked, shown in red.
+
+16
+00:00:46,000 --> 00:00:49,000
+It exists only in the working directory.
+
+17
+00:00:49,727 --> 00:00:53,052
+Now run git add README dot md, and
+
+18
+00:00:53,052 --> 00:00:54,940
+check git status again.
+
+19
+00:00:54,940 --> 00:00:57,490
+The file is now green, under changes to
+
+20
+00:00:57,490 --> 00:01:00,902
+be committed. It moved to the staging area.
+
+21
+00:01:01,553 --> 00:01:03,241
+Commit it with a clear message:
+
+22
+00:01:03,241 --> 00:01:06,978
+git commit, dash m, Add README.
+
+23
+00:01:06,978 --> 00:01:09,553
+Git saves the snapshot in your local repository
+
+24
+00:01:09,553 --> 00:01:11,753
+and gives it a short ID.
+
+25
+00:01:12,404 --> 00:01:15,329
+Create index dot html with the heading Clinic
+
+26
+00:01:15,329 --> 00:01:17,654
+Booking, and save with Control S.
+
+27
+00:01:17,654 --> 00:01:19,129
+Then add it and commit it with the
+
+28
+00:01:19,129 --> 00:01:22,104
+message: Add home page.
+
+29
+00:01:22,779 --> 00:01:24,779
+Add a paragraph with the clinic hours and
+
+30
+00:01:24,779 --> 00:01:28,842
+save. Git status shows index dot html as
+
+31
+00:01:28,842 --> 00:01:30,854
+modified, in red:
+
+32
+00:01:30,854 --> 00:01:33,054
+the change is not staged yet.
+
+33
+00:01:33,054 --> 00:01:35,816
+Because Git already tracks this file, git commit
+
+34
+00:01:35,816 --> 00:01:37,954
+dash a m stages and commits it in
+
+35
+00:01:37,954 --> 00:01:39,429
+one step.
+
+36
+00:01:40,130 --> 00:01:42,967
+Run git log, dash dash oneline.
+
+37
+00:01:42,967 --> 00:01:45,467
+You see three commits, newest first.
+
+38
+00:01:45,467 --> 00:01:47,930
+Good messages say what each commit does, so
+
+39
+00:01:47,930 --> 00:01:49,617
+a team lead can read the history at
+
+40
+00:01:49,617 --> 00:01:51,080
+a glance.
+
+41
+00:01:51,755 --> 00:01:55,042
+On GitHub, click New repository, name it clinic
+
+42
+00:01:55,042 --> 00:01:57,730
+booking, keep it public, and do not add
+
+43
+00:01:57,730 --> 00:02:01,105
+a README, because you already have one.
+
+44
+00:02:01,105 --> 00:02:03,180
+GitHub then shows the commands to push an
+
+45
+00:02:03,180 --> 00:02:05,505
+existing repository.
+
+46
+00:02:06,154 --> 00:02:08,816
+Copy those three commands into the terminal:
+
+47
+00:02:08,816 --> 00:02:11,179
+add the remote called origin, make sure the
+
+48
+00:02:11,179 --> 00:02:13,717
+branch is main, then push.
+
+49
+00:02:13,717 --> 00:02:16,342
+The first time, Git Credential Manager opens a
+
+50
+00:02:16,342 --> 00:02:18,254
+browser to sign you in.
+
+51
+00:02:18,254 --> 00:02:21,629
+GitHub does not accept your account password here.
+
+52
+00:02:22,305 --> 00:02:24,405
+Refresh the repository page:
+
+53
+00:02:24,405 --> 00:02:26,455
+your three commits and both files are now
+
+54
+00:02:26,455 --> 00:02:30,255
+on GitHub. In the activity, paste this repository
+
+55
+00:02:30,255 --> 00:02:33,830
+link and your git log output, then submit.
+
+56
+00:02:34,506 --> 00:02:37,494
+That's it. Next, in Let's Practice two point
+
+57
+00:02:37,494 --> 00:02:39,831
+three, you will learn to use AI coding
+
+58
+00:02:39,831 --> 00:02:42,181
+assistants responsibly.

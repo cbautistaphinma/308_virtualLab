@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>clinic-booking · simulated VS Code</title>
+<!-- Filming stage for the Module 2 Git demo: a simulated VS Code window with a small git engine that prints
+     real git output. Clearly labelled as a simulation on screen. Used by m2-practice2.mjs. -->
+<style>
+:root{--bg:#1f1f1f;--side:#181818;--bar:#181818;--line:#2b2b2b;--fg:#cccccc;--dim:#8b8b8b;--acc:#0078d4;--green:#73c991;--orange:#e2c08d;--red:#f48771;--blue:#4fc1ff}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+.mono,textarea,#term{font-family:ui-monospace,"Cascadia Code",Menlo,Consolas,monospace}
+#title{height:36px;background:var(--bar);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 14px;font-size:13px;color:var(--dim)}
+#title .sim{background:#3a2d00;color:#f5c542;border-radius:4px;padding:2px 8px;font-weight:600}
+#win{display:grid;grid-template-columns:48px 250px 1fr;height:calc(100% - 36px)}
+#act{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:18px;padding-top:14px}
+#act i{width:24px;height:24px;border:2px solid #6b6b6b;border-radius:5px;display:block}#act i.on{border-color:#fff}
+#exp{background:var(--side);border-right:1px solid var(--line);padding:10px 0}
+#exp h4{margin:0 14px 8px;font-size:11px;letter-spacing:.08em;color:var(--dim);font-weight:600}
+#exp .proj{padding:3px 14px;font-weight:600;font-size:12px;text-transform:uppercase}
+.file{display:flex;justify-content:space-between;padding:4px 14px 4px 30px;font-size:14px;cursor:default}.file.open{background:#37373d}
+.file b{font:600 12px ui-monospace,monospace}.U{color:var(--green)}.A{color:var(--green)}.M{color:var(--orange)}
+#main{display:grid;grid-template-rows:118px 1fr 330px;min-width:0;position:relative}
+#places{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:12px 14px;border-bottom:1px solid var(--line);background:#1b1b1b}
+.pl{border:1px solid #3a3a3a;border-radius:8px;padding:8px 10px;transition:border-color .4s,background .4s}
+.pl h5{margin:0 0 6px;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--dim);display:flex;justify-content:space-between}
+.pl h5 span{text-transform:none;letter-spacing:0;font-weight:400}
+.pl.flash{border-color:var(--acc);background:#0b2a44}
+.chips{display:flex;flex-wrap:wrap;gap:5px;min-height:24px}
+.chip{font:12px ui-monospace,monospace;background:#2d2d2d;border-radius:4px;padding:2px 7px}
+#tabs{display:flex;background:var(--side);border-bottom:1px solid var(--line)}
+#tabs div{padding:7px 16px;font-size:13px;border-right:1px solid var(--line)}#tabs .on{background:var(--bg);color:#fff;border-top:1px solid var(--acc)}
+#edwrap{display:flex;flex-direction:column;min-height:0}
+#editor{flex:1;width:100%;background:var(--bg);color:#d4d4d4;border:0;outline:0;resize:none;padding:12px 18px;font-size:16px;line-height:1.55;tab-size:2}
+#saved{position:absolute;right:18px;top:132px;background:#0b2a44;color:#9cdcfe;border-radius:4px;padding:3px 9px;font-size:12px;opacity:0;transition:opacity .3s}#saved.on{opacity:1}
+#termwrap{border-top:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:#181818}
+#termhead{display:flex;gap:18px;padding:6px 14px;font-size:11px;letter-spacing:.06em;color:var(--dim);text-transform:uppercase}#termhead .on{color:#fff;border-bottom:1px solid #fff}
+#term{flex:1;overflow:hidden;padding:4px 14px 96px;font-size:15px;line-height:1.45;white-space:pre-wrap;display:flex;flex-direction:column;justify-content:flex-end}
+#term .p{color:var(--green)}#term .p i{color:var(--blue);font-style:normal}
+#term .g{color:var(--green)}#term .r{color:var(--red)}#term .y{color:var(--orange)}#term .d{color:var(--dim)}
+#cmdline{display:flex}#cmd{flex:1;background:transparent;border:0;outline:0;color:#fff;resize:none;height:22px;padding:0;font-size:15px;line-height:1.45;overflow:hidden}
+#gh{position:absolute;right:16px;top:132px;width:560px;background:#0d1117;border:1px solid #30363d;border-radius:10px;color:#e6edf3;box-shadow:0 18px 50px rgba(0,0,0,.55);
+  font:14px/1.5 -apple-system,"Segoe UI",system-ui,sans-serif;opacity:0;transform:translateY(10px);transition:opacity .4s,transform .4s;pointer-events:none}
+#gh.on{opacity:1;transform:none}
+#gh .url{background:#161b22;border-bottom:1px solid #30363d;border-radius:10px 10px 0 0;padding:8px 14px;font:13px ui-monospace,monospace;color:#7d8590}
+#gh .body{padding:16px 18px}#gh h3{margin:0 0 10px;font-size:20px;font-weight:600}#gh h3 span{color:#7d8590;font-weight:400;font-size:12px;border:1px solid #30363d;border-radius:99px;padding:1px 8px;margin-left:8px;vertical-align:3px}
+#gh .bar{display:flex;justify-content:space-between;background:#161b22;border:1px solid #30363d;border-radius:6px 6px 0 0;padding:8px 12px;font-size:13px;color:#7d8590}
+#gh ul{list-style:none;margin:0;padding:0;border:1px solid #30363d;border-top:0;border-radius:0 0 6px 6px}#gh li{padding:7px 12px;border-top:1px solid #21262d;display:flex;justify-content:space-between;font-size:13px}#gh li span{color:#7d8590}
+#gh .empty{border:1px dashed #30363d;border-radius:6px;padding:14px;color:#7d8590;font-size:13px}
+#gh code{font:12px ui-monospace,monospace;background:#161b22;border-radius:4px;padding:1px 5px;color:#e6edf3}
+</style>
+</head>
+<body>
+<div id="title"><span>clinic-booking — Visual Studio Code</span><span class="sim">Simulated for teaching · real git output</span></div>
+<div id="win">
+  <div id="act"><i class="on"></i><i></i><i></i><i></i></div>
+  <div id="exp"><h4>EXPLORER</h4><div class="proj">clinic-booking</div><div id="files"></div></div>
+  <div id="main">
+    <div id="places">
+      <div class="pl" data-k="work"><h5>Working directory <span>files you edit</span></h5><div class="chips"></div></div>
+      <div class="pl" data-k="stage"><h5>Staging area <span>git add</span></h5><div class="chips"></div></div>
+      <div class="pl" data-k="local"><h5>Local repo <span>git commit</span></h5><div class="chips"></div></div>
+      <div class="pl" data-k="remote"><h5>GitHub <span>git push</span></h5><div class="chips"></div></div>
+    </div>
+    <div id="edwrap"><div id="tabs"></div><textarea id="editor" spellcheck="false"></textarea></div>
+    <div id="saved">Saved</div>
+    <div id="termwrap">
+      <div id="termhead"><span>Problems</span><span>Output</span><span class="on">Terminal</span></div>
+      <div id="term"><div id="out"></div><div id="cmdline"><span class="p" id="ps"></span><textarea id="cmd" rows="1" spellcheck="false"></textarea></div></div>
+    </div>
+    <div id="gh"><div class="url">https://github.com/juan-dc/clinic-booking</div><div class="body" id="ghbody"></div></div>
+  </div>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'})[c]);
+// ---- tiny git model ----
+const S = {repo: false, files: {}, head: {}, index: {}, commits: [], remote: null, pushed: 0, open: null, branch: 'main', last: {}};
+let seed = 0x5eed;
+const hash = () => { let h = ''; for (let i = 0; i < 40; i++) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; h += (seed >> 16 & 15).toString(16); } return h; };
+const tracked = f => f in S.head || f in S.index;
+function statusOf(f) {   // [staged?, unstaged?]
+  const base = f in S.index ? S.index[f] : S.head[f];
+  return {staged: f in S.index && S.index[f] !== S.head[f], newfile: f in S.index && !(f in S.head),
+    untracked: !tracked(f), modified: tracked(f) && S.files[f] !== base};
+}
+function render() {
+  const names = Object.keys(S.files);
+  $('#files').innerHTML = names.map(f => {
+    const st = statusOf(f); const L = st.untracked ? 'U' : st.modified ? 'M' : st.newfile ? 'A' : st.staged ? 'M' : '';
+    return `<div class="file${f === S.open ? ' open' : ''}"><span class="${L}">${esc(f)}</span><b class="${L}">${L}</b></div>`;
+  }).join('');
+  const chip = t => `<span class="chip">${esc(t)}</span>`;
+  const set = (k, html) => { const box = document.querySelector(`.pl[data-k=${k}] .chips`); if (box.innerHTML !== html) { box.innerHTML = html; flash(k); } };
+  set('work', names.filter(f => { const s = statusOf(f); return s.untracked || s.modified; }).map(chip).join(''));
+  set('stage', names.filter(f => statusOf(f).staged).map(chip).join(''));
+  set('local', S.commits.slice(-3).map(c => chip(c.id.slice(0, 7) + ' ' + c.msg)).join(''));
+  set('remote', S.commits.slice(0, S.pushed).slice(-3).map(c => chip(c.id.slice(0, 7))).join(''));
+  $('#tabs').innerHTML = S.open ? `<div class="on">${esc(S.open)}</div>` : '';
+  $('#ps').innerHTML = `PS C:\\Users\\Juan\\clinic-booking${S.repo ? ' <i>(' + S.branch + ')</i>' : ''}&gt;&nbsp;`;
+}
+let first = true;
+function flash(k) { if (first) return; const e = document.querySelector(`.pl[data-k=${k}]`); e.classList.add('flash'); setTimeout(() => e.classList.remove('flash'), 1600); }
+function print(html) { const d = document.createElement('div'); d.innerHTML = html; $('#out').append(d); while ($('#out').children.length > 60) $('#out').firstChild.remove(); }
+const tab = '        ';
+function run(line) {
+  print(`<span class="p">${$('#ps').innerHTML}</span>${esc(line)}`);
+  const m = line.trim();
+  let r;
+  if (m === 'git init') { S.repo = true; r = 'Initialized empty Git repository in C:/Users/Juan/clinic-booking/.git/'; }
+  else if ((r = m.match(/^echo "(.*)" > (\S+)$/))) { S.files[r[2]] = r[1] + '\n'; r = ''; }
+  else if (m === 'git status') r = status();
+  else if ((r = m.match(/^git add (.+)$/))) { const f = r[1] === '.' ? Object.keys(S.files) : [r[1]]; f.forEach(n => { if (statusOf(n).untracked || statusOf(n).modified) S.index[n] = S.files[n]; }); r = ''; }
+  else if ((r = m.match(/^git commit -(a?)m "(.*)"$/))) r = commit(r[2], !!r[1]);
+  else if (m === 'git log --oneline') r = S.commits.slice().reverse().map((c, i) => `<span class="y">${c.id.slice(0, 7)}</span> ${i === 0 ? '<span class="y">(</span><span class="g" style="color:#4fc1ff">HEAD -&gt; </span><span class="g">main</span>' + (S.pushed === S.commits.length && S.remote ? '<span class="y">, </span><span class="r">origin/main</span>' : '') + '<span class="y">)</span> ' : ''}${esc(c.msg)}`).join('\n');
+  else if ((r = m.match(/^git remote add origin (\S+)$/))) { S.remote = r[1]; r = ''; }
+  else if (m === 'git branch -M main') r = '';
+  else if (m === 'git push -u origin main') r = push();
+  else r = `<span class="r">${esc(m.split(' ')[0])}: command not found</span>`;
+  if (r) print(r);
+  render();
+}
+function status() {
+  const names = Object.keys(S.files), staged = [], mod = [], un = [];
+  names.forEach(f => { const s = statusOf(f); if (s.staged) staged.push((s.newfile ? 'new file:   ' : 'modified:   ') + f); if (s.untracked) un.push(f); else if (s.modified) mod.push('modified:   ' + f); });
+  let o = `On branch ${S.branch}\n`;
+  if (S.remote && S.pushed) o += `Your branch is up to date with 'origin/main'.\n`;
+  if (!S.commits.length) o += '\nNo commits yet\n';
+  if (staged.length) o += `\nChanges to be committed:\n  (use "git ${S.commits.length ? 'restore --staged' : 'rm --cached'} &lt;file&gt;..." to unstage)\n` + staged.map(s => `<span class="g">${tab}${s}</span>`).join('\n') + '\n';
+  if (mod.length) o += `\nChanges not staged for commit:\n  (use "git add &lt;file&gt;..." to update what will be committed)\n  (use "git restore &lt;file&gt;..." to discard changes in working directory)\n` + mod.map(s => `<span class="r">${tab}${s}</span>`).join('\n') + '\n';
+  if (un.length) o += `\nUntracked files:\n  (use "git add &lt;file&gt;..." to include in what will be committed)\n` + un.map(s => `<span class="r">${tab}${s}</span>`).join('\n') + '\n';
+  if (!staged.length && !mod.length && !un.length) o += '\nnothing to commit, working tree clean';
+  else if (!staged.length && un.length && !mod.length) o += '\nnothing added to commit but untracked files present (use "git add" to track)';
+  else if (!staged.length && mod.length) o += '\nno changes added to commit (use "git add" and/or "git commit -a")';
+  return o;
+}
+function commit(msg, all) {
+  if (all) Object.keys(S.files).forEach(f => { if (tracked(f) && statusOf(f).modified) S.index[f] = S.files[f]; });
+  const changed = Object.keys(S.index).filter(f => S.index[f] !== S.head[f]);
+  if (!changed.length) return 'nothing to commit, working tree clean';
+  const root = !S.commits.length, id = hash();
+  let ins = 0, del = 0, created = [];
+  changed.forEach(f => { const a = (S.head[f] || '').split('\n').filter(Boolean), b = S.index[f].split('\n').filter(Boolean);
+    ins += b.filter(x => !a.includes(x)).length; del += a.filter(x => !b.includes(x)).length; if (!(f in S.head)) created.push(f); S.head[f] = S.index[f]; S.last[f] = msg; });
+  S.index = {};
+  S.commits.push({id, msg});
+  return `[main${root ? ' (root-commit)' : ''} ${id.slice(0, 7)}] ${esc(msg)}\n ${changed.length} file${changed.length > 1 ? 's' : ''} changed, ${ins} insertion${ins === 1 ? '' : 's'}(+)${del ? `, ${del} deletion${del === 1 ? '' : 's'}(-)` : ''}` + created.map(f => `\n create mode 100644 ${f}`).join('');
+}
+function push() {
+  const n = 3 * S.commits.length;
+  S.pushed = S.commits.length; gh(true);
+  return `Enumerating objects: ${n}, done.\nCounting objects: 100% (${n}/${n}), done.\nDelta compression using up to 8 threads\nCompressing objects: 100% (${n - 3}/${n - 3}), done.\nWriting objects: 100% (${n}/${n}), 846 bytes | 846.00 KiB/s, done.\nTotal ${n} (delta 1), reused 0 (delta 0), pack-reused 0 (from 0)\nTo ${esc(S.remote)}\n * [new branch]      main -&gt; main\nbranch 'main' set up to track 'origin/main'.`;
+}
+function gh(show) {
+  const body = $('#ghbody');
+  if (!S.pushed) body.innerHTML = `<h3>clinic-booking<span>Public</span></h3><div class="empty">Quick setup — if you've done this kind of thing before<br><br>…or push an existing repository from the command line<br><br><code>git remote add origin https://github.com/juan-dc/clinic-booking.git</code><br><code>git branch -M main</code><br><code>git push -u origin main</code></div>`;
+  else body.innerHTML = `<h3>clinic-booking<span>Public</span></h3><div class="bar"><span>juan-dc  ${esc(S.commits[S.pushed - 1].msg)}</span><span>${S.pushed} commits</span></div><ul>${Object.keys(S.head).map(f => `<li>${esc(f)}<span>${esc(S.last[f])}</span></li>`).join('')}</ul>`;
+  $('#gh').classList.toggle('on', show);
+}
+// ---- editor ----
+function openFile(f) { if (!(f in S.files)) S.files[f] = ''; S.open = f; $('#editor').value = S.files[f]; render(); }
+function save() { if (!S.open) return; S.files[S.open] = $('#editor').value; render(); const s = $('#saved'); s.classList.add('on'); setTimeout(() => s.classList.remove('on'), 1200); }
+$('#cmd').addEventListener('input', e => { const v = e.target.value; if (!v.includes('\n')) return; e.target.value = ''; run(v.replace(/\n.*/s, '')); });
+window.sim = {run, openFile, save, gh, focusCmd: () => $('#cmd').focus(), focusEditor: () => { const a = $('#editor'); a.focus(); a.setSelectionRange(a.value.length, a.value.length); },
+  caret: after => { const a = $('#editor'); a.focus(); const i = a.value.indexOf(after); const p = i < 0 ? a.value.length : i + after.length; a.setSelectionRange(p, p); }};
+render(); first = false; $('#cmd').focus();
+</script>
+</body>
+</html>

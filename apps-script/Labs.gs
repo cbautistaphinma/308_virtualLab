@@ -178,6 +178,7 @@ const COURSES_ = {
           },
           {
             id: 'ite308-m2-practice2',
+            video: 'ite308/m2-practice2.mp4',
             component: 'practice',
             name: "Let's Practice 2.2 · Your first repository on GitHub",
             type: 'form',

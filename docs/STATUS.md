@@ -8,7 +8,8 @@ Auto-deploy: `.github/workflows/deploy-apps-script.yml` (clasp 2.4.2) pushes `ap
 Set up and verified 2026-12-07 (secret CLASPRC_JSON, var SCRIPT_ID, live = @3). Local fallback: `.clasp.json` (gitignored) + `npx @google/clasp@2.4.2 push/deploy`.
 Videos: `tools/lesson-video/` (demo-page.cjs + make.mjs + one script per activity); output to `../Lesson Videos/`, copy mp4+srt to `videos/<subject>/`, set `video:` on the lab.
 
-**Next:** build ITE 308 Modules 2–14 (user approved: build all, review at end) with diagrams + demo videos → ITE 400 needs its syllabus.
+**Module 2 built + deployed 2026-12-08** (2.1 setup, 2.2 Git/GitHub + git-flow diagram + demo video via `tools/lesson-video/git-sim.html`, 2.3 ethical AI, reflection, quiz; keys in private file). Sample awaiting user review in View as student.
+**Next:** after OK → Modules 3–14 same template (M3 holds old SAS 5 About Me lab) → M1 videos 1.1, 1.3 → ITE 400 syllabus.
 
 ## What exists
 - Catalog `apps-script/Labs.gs`: COURSES_ (subject → 14 modules → activities), WEIGHTS_ from syllabus (start 5, practice 35, reflection 15, quiz 15, project 30; pass 80% overall AND 80% Mastery).
