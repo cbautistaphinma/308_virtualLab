@@ -519,6 +519,7 @@ function drawShell() {
     h('nav', {}, h('span', {class: 'navlabel'}, u.role === 'teacher' ? 'Teach' : 'Learn'), items.map(([id, text]) => h('button', {type: 'button', class: 'navlink' + (id === S.page ? ' on' : ''),
       'aria-current': id === S.page ? 'page' : null, title: text, onclick: () => route(id)}, icon(id), h('span', {}, text))),
       u.role === 'teacher' ? h('button', {type: 'button', class: 'navlink', title: 'See the student screens for ' + S.subject + ' (nothing is saved)', onclick: enterStudentView}, icon('eye'), h('span', {}, 'View as student')) : null),
+    u.role === 'student' ? sideGrade() : null,
     u.preview ? h('div', {class: 'preview-bar', role: 'status'}, icon('eye'), h('span', {}, 'Student view · nothing is saved'),
       h('button', {type: 'button', class: 'sm', onclick: exitStudentView}, 'Back to instructor')) : null,
     h('div', {class: 'me'}, h('span', {class: 'avatar'}, initials(u.name)), h('span', {class: 'me-text'}, h('strong', {}, u.name), h('span', {}, u.email)),
@@ -553,13 +554,32 @@ function drawCheckin() {
     h('span', {}, ' Enter the 4-digit code your instructor shows (closes ' + fmtDate(open[0].closesAt) + ').')),
   h('div', {class: 'row nowrap'}, code, btn)));
 }
-function gradeCard(g) {
+const GRADE_KEYS = ['start', 'practice', 'reflection', 'quiz', 'project'];
+function gradeBar(label, v) {
   const p = boot.passing;
-  const keys = ['start', 'practice', 'reflection', 'quiz', 'project'];
-  const bar = (label, v) => h('div', {class: 'gbar'},
+  return h('div', {class: 'gbar'},
     h('div', {class: 'row spread'}, h('span', {class: 'small muted'}, label), h('span', {class: 'small strong' + (v != null && v < p ? ' low' : '')}, fmtPct(v))),
     h('div', {class: 'meter'}, h('i', {style: 'width:' + (v || 0) + '%'}), h('b', {style: 'left:' + p + '%', title: 'Passing ' + p + '%'})));
-  const st = g.status === 'on-track' ? pill('graded', 'On track') : g.status === 'at-risk' ? pill('returned', 'At risk') : pill('none', 'No grades yet');
+}
+const gradeStatus = g => g.status === 'on-track' ? pill('graded', 'On track') : g.status === 'at-risk' ? pill('returned', 'At risk') : pill('none', 'No grades yet');
+const compValue = (g, k) => k === 'start' && g.held ? g.attended + ' / ' + g.held : fmtPct((g.components || {})[k]);
+/** Compact grade summary in the student sidebar, so the course page starts with the content. */
+function sideGrade() {
+  const g = (boot.grades || {})[S.subject] || {components: {}}, p = boot.passing;
+  return h('section', {class: 'sgrade', 'aria-label': 'Current grade'},
+    h('div', {class: 'row spread'}, h('span', {class: 'small muted'}, 'Current grade'), gradeStatus(g)),
+    h('div', {class: 'sg-big'}, fmtPct(g.final)),
+    gradeBar('Effortful · 55%', g.effortful), gradeBar('Mastery · 45%', g.mastery),
+    h('dl', {class: 'sg-comps'}, GRADE_KEYS.map(k => {
+      const v = (g.components || {})[k];
+      return [h('dt', {}, compName(k), h('span', {class: 'w'}, boot.weights[k] + '%')), h('dd', {class: v != null && v < p ? 'low' : ''}, compValue(g, k))];
+    })),
+    h('button', {type: 'button', class: 'link small', onclick: () => route('grades')}, 'Grade details →'));
+}
+function gradeCard(g) {
+  const p = boot.passing;
+  const keys = GRADE_KEYS, bar = gradeBar;
+  const st = gradeStatus(g);
   return h('section', {class: 'card gradecard'},
     h('div', {class: 'gc-main'}, h('span', {class: 'small muted'}, 'Current grade'),
       h('div', {class: 'row'}, h('span', {class: 'big'}, fmtPct(g.final)), st),
@@ -568,7 +588,7 @@ function gradeCard(g) {
     h('dl', {class: 'comps'}, keys.map(k => {
       const v = (g.components || {})[k];
       return h('div', {}, h('dt', {}, compName(k), h('span', {class: 'w'}, boot.weights[k] + '%')),
-        h('dd', {class: v != null && v < p ? 'low' : ''}, k === 'start' && g.held ? g.attended + ' / ' + g.held : fmtPct(v)));
+        h('dd', {class: v != null && v < p ? 'low' : ''}, compValue(g, k)));
     })));
 }
 function myLabs() { return boot.labs.filter(l => l.subject === S.subject); }
@@ -596,7 +616,6 @@ function studentCourse() {
   });
   view(h('div', {id: 'checkin'}),
     h('header', {class: 'pagehead'}, h('span', {class: 'kicker'}, S.subject), h('h1', {}, c.title)),
-    gradeCard((boot.grades || {})[S.subject] || {components: {}}),
     resume ? h('p', {class: 'resume'}, h('span', {class: 'small muted'}, 'Continue where you left off:'),
       h('button', {type: 'button', class: 'link', onclick: () => go(() => studentLab(resume.id))}, resume.subtitle + ' →')) : null,
     h('h2', {class: 'section'}, 'Modules'),
