@@ -544,13 +544,14 @@ async function studentLab(labId, teacherPreview) {
     h('textarea', {rows: 3, maxlength: 2000, readonly: !editable || preview, value: reflection,
       oninput: e => { reflection = e.target.value; changed(); }})) : null;
   let wide = false;
+  const sideWord = isForm ? 'lesson' : 'tasks';
   try { wide = localStorage.getItem('lab:wide') === '1'; } catch (e) { /* ignore */ }
   const layout = h('div', {class: 'lab' + (wide ? ' wide' : '')});
-  const sideBtn = h('button', {type: 'button', class: 'ghost', 'aria-pressed': String(wide)}, wide ? 'Show tasks' : 'Hide tasks');
+  const sideBtn = h('button', {type: 'button', class: 'ghost', 'aria-pressed': String(wide)}, wide ? 'Show ' + sideWord : 'Hide ' + sideWord);
   sideBtn.onclick = () => {
     wide = !wide;
     layout.classList.toggle('wide', wide);
-    sideBtn.textContent = wide ? 'Show tasks' : 'Hide tasks';
+    sideBtn.textContent = wide ? 'Show ' + sideWord : 'Hide ' + sideWord;
     sideBtn.setAttribute('aria-pressed', String(wide));
     try { localStorage.setItem('lab:wide', wide ? '1' : '0'); } catch (e) { /* ignore */ }
   };
