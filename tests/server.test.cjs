@@ -261,5 +261,5 @@ test('waiting quizzes are graded once the key is in the sheet', () => {
 
 test('every code task has a written hint for students who are stuck', () => {
   const missing = app.LABS_.filter(l => l.type === 'code').flatMap(l => l.tasks.filter(t => !t.hint).map(t => l.id + ': ' + t.text));
-  assert.deepEqual(missing, []);
+  assert.equal(missing.length, 0, missing.join('\n'));
 });
