@@ -800,7 +800,7 @@ function workspace(lab, files, opts) {
     readonly: !opts.editable, value: files[current] || ''});
   const bar = h('div', {class: 'bar', role: 'tablist'});
   const drawBar = () => bar.replaceChildren(...(lab.files || ['html']).map(f => h('button', {type: 'button', role: 'tab',
-    'aria-selected': String(f === current), onclick: () => { current = f; area.value = files[f] || ''; area.scrollTop = 0; lines(); drawBar(); }}, FILE_NAMES[f])));
+    'aria-selected': String(f === current), onclick: () => { current = f; area.value = files[f] || ''; area.scrollTop = 0; lines(); paint(); drawBar(); }}, FILE_NAMES[f])));
   drawBar();
   const gutter = h('div', {class: 'gutter', 'aria-hidden': 'true'});
   const lines = () => {
@@ -808,9 +808,27 @@ function workspace(lab, files, opts) {
     if (gutter._n !== n) { gutter._n = n; gutter.textContent = Array.from({length: n}, (_, i) => i + 1).join('\n'); }
     gutter.scrollTop = area.scrollTop;
   };
-  lines();
-  area.onscroll = () => { gutter.scrollTop = area.scrollTop; };
-  area.oninput = () => { files[current] = area.value; lines(); opts.onChange && opts.onChange(); };
+  // A coloured copy of the code sits behind the (transparent-text) textarea, so the starter's
+  // "Task N" comments can stand out; the comment for the task the student is on pulses.
+  const hl = h('pre', {class: 'code-hl', 'aria-hidden': 'true'});
+  let active = 1;
+  const TASK_RE = /<!--[^\n]*?Task\s+(\d+)[^\n]*?-->|\{\/\*[^\n]*?Task\s+(\d+)[^\n]*?\*\/\}|\/\*[^\n]*?Task\s+(\d+)[^\n]*?\*\/|\/\/[^\n]*?Task\s+(\d+)[^\n]*/g;
+  const syncHl = () => { hl.scrollTop = area.scrollTop; hl.scrollLeft = area.scrollLeft; };
+  const paint = () => {
+    const t = area.value, out = [];
+    let last = 0;
+    t.replace(TASK_RE, (m, a, b, c, d, off) => {
+      out.push(t.slice(last, off), h('mark', {class: 'task-cm' + (Number(a || b || c || d) === active ? ' now' : '')}, m));
+      last = off + m.length;
+      return m;
+    });
+    out.push(t.slice(last) + '\n');
+    hl.replaceChildren(...out);
+    syncHl();
+  };
+  lines(); paint();
+  area.onscroll = () => { gutter.scrollTop = area.scrollTop; syncHl(); };
+  area.oninput = () => { files[current] = area.value; lines(); paint(); opts.onChange && opts.onChange(); };
   area.onkeydown = e => {
     if (e.key !== 'Tab' || e.shiftKey || !opts.editable) return;
     e.preventDefault();
@@ -829,11 +847,13 @@ function workspace(lab, files, opts) {
   };
   const refreshPreview = () => { logs.replaceChildren(); logCount.textContent = '0'; showPreview(frame, lab, files, onLog); };
   const el = h('div', {class: 'work'},
-    h('div', {class: 'pane'}, bar, h('div', {class: 'editor'}, gutter, area)),
+    h('div', {class: 'pane'}, bar, h('div', {class: 'editor'}, gutter, h('div', {class: 'code-wrap'}, hl, area))),
     h('div', {class: 'pane'}, h('div', {class: 'bar'}, h('span', {class: 'bar-title'}, 'Preview'),
       h('button', {type: 'button', title: 'Reload preview', onclick: refreshPreview}, '↻ Run')), frame, consoleBox),
     checker);
-  return {el, check: () => runChecks(checker, lab, files), refreshPreview};
+  /** n = the task the student is on (1-based); 0 when every task is done. */
+  const setTask = n => { if (n !== active) { active = n; paint(); } };
+  return {el, check: () => runChecks(checker, lab, files), refreshPreview, setTask};
 }
 
 // ================= quiz / written / link forms =================
@@ -906,6 +926,7 @@ const ICONS = {
   dns: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 0 20a15 15 0 0 1 0-20"/>',
   server: '<rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01M6 17h.01"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  panel: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/>',
   play: '<polygon points="6 3 20 12 6 21 6 3"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   stage: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/>',
@@ -1121,6 +1142,7 @@ async function studentLab(labId, teacherPreview, startStep) {
   const payload = () => isForm ? {answers, reflection} : {...files, reflection, auto: score};
 
   let list = null, work = null, form = null, previewTimer = null;
+  const tasksCount = h('span', {class: 'tasks-count'});   // progress shown on the Show tasks button
   async function refresh() {
     work.refreshPreview();
     const result = await work.check();
@@ -1128,6 +1150,8 @@ async function studentLab(labId, teacherPreview, startStep) {
     score = result.score;
     presence.score(score);
     list.update(result);
+    work.setTask(result.results.indexOf(false) + 1);
+    tasksCount.textContent = ' · ' + result.results.filter(Boolean).length + '/' + lab.tasks.length;
   }
   function changed() {
     if (!isForm) { clearTimeout(previewTimer); previewTimer = setTimeout(refresh, 450); }
@@ -1238,6 +1262,20 @@ async function studentLab(labId, teacherPreview, startStep) {
             }}, 'Download'),
             editable && !preview ? h('button', {type: 'button', class: 'ghost', onclick: () => { dirty = true; save(); }}, 'Save now') : null,
             submitBtn)))));
+  // Hide the Tasks panel so the editor and preview get the full width (remembered on this device).
+  let tasksHidden = false;
+  try { tasksHidden = localStorage.getItem('lab:hideTasks') === '1'; } catch (e) { /* storage unavailable */ }
+  const tasksLabel = h('span', {});
+  const tasksBtn = isForm ? null : h('button', {type: 'button', class: 'ghost', onclick: () => setTasksHidden(!tasksHidden)}, icon('panel'), tasksLabel, tasksCount);
+  function setTasksHidden(v) {
+    tasksHidden = v;
+    workView.classList.toggle('wide', v);
+    tasksLabel.textContent = v ? 'Show tasks' : 'Hide tasks';
+    tasksCount.style.display = v ? '' : 'none';
+    tasksBtn.setAttribute('aria-pressed', String(!v));
+    try { localStorage.setItem('lab:hideTasks', v ? '1' : '0'); } catch (e) { /* ignore */ }
+  }
+  if (tasksBtn) setTasksHidden(tasksHidden);
 
   const stepTabs = h('div', {class: 'steps', role: 'tablist'});
   const body = h('div', {});
@@ -1247,6 +1285,7 @@ async function studentLab(labId, teacherPreview, startStep) {
       h('button', {type: 'button', role: 'tab', 'aria-selected': String(id === step), onclick: () => setStep(id, true)}, h('b', {}, n), label)));
     body.replaceChildren(step === 'learn' ? learn : workView);
     lessonBtn.style.display = step === 'learn' ? 'none' : '';
+    if (tasksBtn) tasksBtn.style.display = step === 'learn' ? 'none' : '';
     if (drawer && step === 'learn') drawer.classList.remove('on');
     if (step === 'work' && !isForm && !checked) { checked = true; refresh(); }
     if (push) { remember({p: 'lab', id: lab.id, preview: Boolean(teacherPreview), step}); window.scrollTo(0, 0); }
@@ -1259,7 +1298,7 @@ async function studentLab(labId, teacherPreview, startStep) {
         : [['My course', () => route('course')], ['Module ' + lab.module, () => go(() => studentModule(lab.module))], [short]])),
       h('span', {class: 'row'}, compBadge(lab.component), pill(st), assignment ? h('span', {class: 'muted small'}, assignment.open ? fmtDue(assignment.due) : 'Closed') : null)),
     h('header', {class: 'pagehead tight'}, h('h1', {}, lab.subtitle)),
-    h('div', {class: 'row spread stepbar'}, layoutRoot, h('div', {class: 'row'}, lessonBtn,
+    h('div', {class: 'row spread stepbar'}, layoutRoot, h('div', {class: 'row'}, tasksBtn, lessonBtn,
       video ? h('button', {type: 'button', class: 'demo-btn', onclick: () => openDialog('Demonstration · ' + lab.subtitle, videoFrame(video), true)}, icon('play'), 'Watch demo') : null)));
   // the title and step tabs stay put while the lesson or activity scrolls under them
   if ('ResizeObserver' in window) new ResizeObserver(() => document.documentElement.style.setProperty('--labhead', labHead.offsetHeight + 'px')).observe(labHead);
