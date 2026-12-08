@@ -136,7 +136,7 @@ test('lab catalog is well formed', () => {
     for (const task of lab.tasks) {
       assert.ok(task.checks.length > 0, lab.id + ': task without checks');
       const walk = c => {
-        assert.ok(['source', 'count', 'text', 'style', 'console', 'click', 'input', 'request', 'api'].includes(c.type), 'unknown check ' + c.type);
+        assert.ok(['source', 'count', 'text', 'style', 'console', 'click', 'input', 'request', 'api', 'focus'].includes(c.type), 'unknown check ' + c.type);
         if (c.match != null) new RegExp(c.match, 'i');
         if (c.type === 'request') { assert.ok(lab.server && /^\//.test(c.path), lab.id + ': request checks need a server lab and a /path'); return; }
         if (c.type === 'api') { assert.ok(lab.api && lab.react, lab.id + ': api checks need a React lab with lab.api'); if (c.then) walk(c.then); return; }
@@ -340,4 +340,11 @@ test('every diagram step has narration whose word timings match the words on scr
     else if (!fs.existsSync(path.join(__dirname, '../videos/diagrams', name + '-' + i + '.mp3'))) bad.push(name + '-' + i + '.mp3 missing');
   });
   assert.equal(bad.length, 0, 'Run node tools/lesson-video/diagram-audio.mjs. Out of date: ' + bad.join(', '));
+});
+
+test('references are https links with a title', () => {
+  for (const l of app.LABS_.filter(x => x.refs)) for (const r of l.refs) {
+    assert.ok(Array.isArray(r) && r[0] && /^https:\/\/[^\s'"]+$/.test(r[1]), l.id + ': bad reference ' + JSON.stringify(r));
+  }
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) assert.ok((app.LABS_.find(l => l.id === 'ite308-m' + n + '-lesson').refs || []).length >= 5, 'Module ' + n + ' Lesson needs references');
 });

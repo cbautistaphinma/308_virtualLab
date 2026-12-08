@@ -173,7 +173,10 @@ function checkerScript(lab, n) {
     'function tick(){return new Promise(function(r){setTimeout(r,' + (lab.react ? 80 : 0) + ')})}' +
     'function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}' +
     // `within`: keep re-checking (every 50 ms) until it passes or the time is up; for answers that arrive from an API.
-    'var TO={};' +   // a wait that already timed out is not waited for again (keeps a starter's check short)
+    'var TO={};' +
+    // The check frame must never take real keyboard focus (the student is typing in the editor), so focus() here only
+    // records which element the app asked to focus. Typing and clicking by the checks move that "focus" like a user would.
+    'HTMLElement.prototype.focus=function(){window.__labFocused=this};' +   // a wait that already timed out is not waited for again (keeps a starter's check short)
     'async function until(c,ms){var t0=Date.now();for(;;){var v=await chk(c);if(v||Date.now()-t0>=ms)return v;await sleep(50)}}' +
     // Y = why the last check failed, in plain words for the student (never the answer).
     'var Y="";function no(m){Y=m;return false}function q(s){return "`"+s+"`"}function cut(t){t=String(t).replace(/\\s+/g," ").trim();return t.length>60?t.slice(0,57)+"…":t}' +
@@ -186,13 +189,15 @@ function checkerScript(lab, n) {
     'return no(q(c.sel)+" has "+c.prop.replace(/[A-Z]/g,function(m){return "-"+m.toLowerCase()})+": "+cut(getComputedStyle(E[0])[c.prop])+", not what the task asks for.")}' +
     'if(c.type==="request"){if(!window.__labCheck)return no("The server did not start. Open the Console below to look for an error.");var o=await window.__labCheck(c);return o.ok||no(o.why)}' +
     'if(c.type==="console"){var L=(window.__labLogs||[]).filter(function(t){return re(c.match).test(t)});if(c.none)return !L.length||no("The Console shows something this task rules out: \\""+cut(L[0])+"\\".");' +
-    'return L.length>=(c.min||1)||no(c.min>1?"The Console shows "+L.length+" of the "+c.min+" expected messages.":"The Console does not show the expected message yet.")}' +
+    'if(c.max!=null&&L.length>c.max)return no("The Console shows "+L.length+" matching messages; this task expects at most "+c.max+".");' +
+    'return L.length>=(c.min==null?1:c.min)||no(c.min>1?"The Console shows "+L.length+" of the "+c.min+" expected messages.":"The Console does not show the expected message yet.")}' +
+    'if(c.type==="focus"){var a=window.__labFocused;if(a&&a.matches(c.sel))return true;return no("The keyboard focus is on "+(a&&a!==document.body?q(a.tagName.toLowerCase()+(a.id?"#"+a.id:"")):"the page")+", not on "+q(c.sel)+".")}' +
     // `api`: set the lab's mock API (delay, failures, fresh data), optionally restart the React app, then wait for `then`.
-    'if(c.type==="api"){if(!window.__labApi)return no("The clinic API did not start. Reload the preview.");window.__labApi(c.set||{});if(c.remount){if(!window.__labRemount())return no("Your app is not on the page: keep the last line, ReactDOM.createRoot(...).render(<App />).")}' +
+    'if(c.type==="api"){if(!window.__labApi)return no("The clinic API did not start. Reload the preview.");window.__labApi(c.set||{});if(c.remount){window.__labFocused=null;if(!window.__labRemount())return no("Your app is not on the page: keep the last line, ReactDOM.createRoot(...).render(<App />).")}' +
     'if(!c.then){await sleep(c.within||0);return true}var k=JSON.stringify(c.then);if(TO[k])return await chk(c.then);var v=await until(c.then,c.within||1500);if(!v)TO[k]=1;return v}' +
-    'if(c.type==="click"){var b=els(c.sel)[0];if(!b)return no("No element matches "+q(c.sel)+", so there is nothing to click.");b.click();await tick();' +
-    'var t=c.then.type?c.then:{type:"text",sel:c.then.sel,match:c.then.match};return await (c.within?until(t,c.within):chk(t))||no("After clicking "+q(c.sel)+": "+Y)}' +
-    'if(c.type==="input"){var f=els(c.sel)[0];if(!f)return no("No element matches "+q(c.sel)+", so there is nowhere to type.");setVal(f,c.value);f.dispatchEvent(new Event("input",{bubbles:true}));f.dispatchEvent(new Event("change",{bubbles:true}));await tick();' +
+    'if(c.type==="click"){var b=els(c.sel)[0];if(!b)return no("No element matches "+q(c.sel)+", so there is nothing to click.");window.__labFocused=b;b.click();await tick();' +
+    'var t=c.then.type?c.then:{type:"text",sel:c.then.sel,match:c.then.match},k="c"+JSON.stringify(c),v=await (c.within&&!TO[k]?until(t,c.within):chk(t));if(!v&&c.within)TO[k]=1;return v||no("After clicking "+q(c.sel)+": "+Y)}' +
+    'if(c.type==="input"){var f=els(c.sel)[0];if(!f)return no("No element matches "+q(c.sel)+", so there is nowhere to type.");window.__labFocused=f;setVal(f,c.value);f.dispatchEvent(new Event("input",{bubbles:true}));f.dispatchEvent(new Event("change",{bubbles:true}));await tick();' +
     'return c.then?(await chk(c.then)||no((c.value.trim()?"After typing \\""+c.value+"\\"":"After clearing or typing only spaces")+" in "+q(c.sel)+": "+Y)):true}' +
     'return null}' +
     'async function run(){if(window.__labReady)await window.__labReady;var r=[],w=[];for(var i=0;i<T.length;i++){var row=[],why="";for(var j=0;j<T[i].length;j++){var v;Y="";try{v=await chk(T[i][j])}catch(e){v=no("Checking this task hit an error: "+e.message)}row.push(v);if(v===false&&!why)why=Y}r.push(row);w.push(why)}' +
@@ -653,15 +658,36 @@ function labServer(cfg) {
 // small clinic API, after a realistic delay; every call is logged to the Console like the Network tab.
 // Checks can slow it down, make the next calls fail with 500, reset the data and restart the React app.
 function labApi(cfg) {
-  var ST = cfg.statusText, conf = {delay: 400, fail: 0}, db;
-  function reset() { db = {slots: JSON.parse(JSON.stringify(cfg.data.slots || [])), bookings: []}; }
+  var ST = cfg.statusText, conf = {delay: 400, fail: 0, aiFail: 0, slow: null}, db;
+  function reset() { db = {slots: JSON.parse(JSON.stringify(cfg.data.slots || [])), bookings: [], patients: cfg.data.patients || []}; }
   reset();
   window.__labApi = function (o) {
-    if (o.reset) reset();
+    if (o.reset) { reset(); conf.slow = null; conf.aiFail = 0; conf.fail = 0; }
     if (o.delay != null) conf.delay = o.delay;
     if (o.fail != null) conf.fail = o.fail;
+    if (o.aiFail != null) conf.aiFail = o.aiFail;
+    if (o.slow) conf.slow = o.slow;   // {q, ms}: one search answers slowly, so a stale reply can arrive last
+    if (o.take) db.slots.forEach(function (s) { if (s.id === o.take) s.booked = true; });   // someone else books it
+    if (o.clearLog && window.__labLogs) window.__labLogs.length = 0;
   };
-  function route(method, path, body) {
+  function route(method, path, body, query) {
+    if (path === '/api/patients' && method === 'GET') {
+      var q = String(query.get('q') || '').trim().toLowerCase();
+      if (q.length < 2) return [400, {error: 'Type at least 2 letters (q=' + q + ')'}];
+      return [200, db.patients.filter(function (p) { return p.name.toLowerCase().indexOf(q) >= 0; }).slice(0, 10)
+        .map(function (p) { return {id: p.id, name: p.name, barangay: p.barangay}; })];   // only what the screen needs
+    }
+    if (path === '/api/suggest' && method === 'POST') {
+      // Stands in for YOUR server's AI route (like 7.3): the key stays there; the browser never sees it.
+      if (conf.aiFail > 0) { conf.aiFail--; return [503, {error: 'The AI service is busy. Try again in a minute.'}]; }
+      if (body === undefined) return [400, {error: 'Send JSON: add headers: {"Content-Type": "application/json"} and body: JSON.stringify({patientId})'}];
+      var who = db.patients.filter(function (p) { return p.id === Number(body.patientId); })[0];
+      if (!who) return [400, {error: 'patientId is required'}];
+      var free = db.slots.filter(function (s) { return !s.booked; });
+      if (!free.length) return [200, {slotId: null, time: null, reason: 'No free slots today.', label: 'AI suggestion - confirm with the patient'}];
+      var pick = free[free.length > 1 && /pm/i.test(who.prefers || '') ? free.length - 1 : 0];
+      return [200, {slotId: pick.id, time: pick.time, reason: who.name.split(' ')[0] + ' prefers ' + (who.prefers || 'mornings') + '; ' + pick.time + ' with ' + pick.doctor + ' is free.', label: 'AI suggestion - confirm with the patient'}];
+    }
     if (path === '/api/slots' && method === 'GET') {
       return [200, db.slots.filter(function (s) { return !s.booked; }).map(function (s) { return {id: s.id, time: s.time, doctor: s.doctor}; })];
     }
@@ -677,25 +703,35 @@ function labApi(cfg) {
       db.bookings.push(b);
       return [201, b];
     }
-    var known = path === '/api/slots' || path === '/api/bookings';
-    return [known ? 405 : 404, {error: known ? method + ' is not allowed on ' + path : 'No route for ' + method + ' ' + path + '. This API has GET /api/slots, GET /api/bookings and POST /api/bookings.'}];
+    var known = ['/api/slots', '/api/bookings', '/api/patients', '/api/suggest'].indexOf(path) >= 0;
+    return [known ? 405 : 404, {error: known ? method + ' is not allowed on ' + path : 'No route for ' + method + ' ' + path + '. This API has GET /api/slots, GET /api/bookings, POST /api/bookings' + (db.patients.length ? ', GET /api/patients?q=… and POST /api/suggest.' : '.')}];
   }
   var real = window.fetch;
   window.fetch = function (input, init) {
     var url = typeof input === 'string' ? input : input && input.url || String(input);
-    var m = String(url).match(/^(?:https?:\/\/localhost(?::\d+)?)?(\/api\/[^?#]*)/);
+    var m = String(url).match(/^(?:https?:\/\/localhost(?::\d+)?)?(\/api\/[^?#]*)(\?[^#]*)?/);
     if (!m) return real ? real.apply(window, arguments) : Promise.reject(new TypeError('Failed to fetch'));
     init = init || {};
     var method = String(init.method || (input && input.method) || 'GET').toUpperCase(), path = m[1].replace(/\/$/, ''), body;
     var type = new Headers(init.headers || {}).get('content-type') || '';
     if (init.body != null && /json/i.test(type)) { try { body = JSON.parse(init.body); } catch (e) { body = undefined; } }
-    var wait = conf.delay, out;
-    if (conf.fail > 0) { conf.fail--; out = [500, {error: 'The clinic server had a problem. Try again.'}]; } else out = route(method, path, body);
-    return new Promise(function (ok) {
-      setTimeout(function () {
-        console.info('[API] ' + method + ' ' + path + ' → ' + out[0] + ' ' + (ST[out[0]] || '') + ' (' + wait + ' ms)');
+    var query = new URLSearchParams(m[2] || ''), shown = path + (m[2] || ''), wait = conf.delay, out, signal = init.signal;
+    if (conf.slow && path === '/api/patients' && String(query.get('q') || '').toLowerCase() === conf.slow.q) wait = conf.slow.ms;
+    if (path === '/api/suggest') wait = Math.max(wait, 700);   // AI calls are slower
+    if (conf.fail > 0) { conf.fail--; out = [500, {error: 'The clinic server had a problem. Try again.'}]; } else out = route(method, path, body, query);
+    return new Promise(function (ok, no) {
+      var aborted = function () {
+        clearTimeout(t);
+        console.info('[API] ' + method + ' ' + shown + ' → cancelled by the app');
+        no(new DOMException('The user aborted a request.', 'AbortError'));
+      };
+      if (signal && signal.aborted) { var t; aborted(); return; }
+      var t = setTimeout(function () {
+        if (signal) signal.removeEventListener('abort', aborted);
+        console.info('[API] ' + method + ' ' + shown + ' → ' + out[0] + ' ' + (ST[out[0]] || '') + ' (' + wait + ' ms)');
         ok(new Response(JSON.stringify(out[1]), {status: out[0], statusText: ST[out[0]] || '', headers: {'Content-Type': 'application/json'}}));
       }, wait);
+      if (signal) signal.addEventListener('abort', aborted);
     });
   };
   // Remember each React root, so checks can restart the app with fresh state.
@@ -1286,6 +1322,78 @@ const DIAGRAMS = {
       stage.querySelector('.dg-mw-code').textContent = st.code;
     },
   },
+  'debounce': {
+    title: 'Debounce: search when the typing stops',
+    build() {
+      const box = (k, name) => h('div', {class: 'dg-mw-b', 'data-k': k}, name, h('small', {}, ''));
+      return h('div', {class: 'dg-mw'},
+        h('div', {class: 'dg-mw-row'}, box('input', 'Search box'), h('span', {class: 'dg-mw-arrow', 'aria-hidden': 'true'}, '→'), box('timer', '300 ms timer'), h('span', {class: 'dg-mw-arrow', 'aria-hidden': 'true'}, '→'), box('api', 'GET /api/patients')),
+        h('pre', {class: 'dg-mw-code'}));
+    },
+    steps: [
+      {text: 'The nurse types **a**. One letter matches almost everyone, so the app does not search yet: it waits for at least 2 letters.', on: ['input'], skip: ['timer', 'api'], n: {input: '"a"', timer: 'not started', api: 'no request'}, code: 'if (query.trim().length < 2) return;   // too short: no request'},
+      {text: 'She types **n**, so the box says "an". The app starts a 300 millisecond timer instead of searching right away.', on: ['input', 'timer'], skip: ['api'], n: {input: '"an"', timer: 'counting…', api: 'waiting'}, code: 'const t = setTimeout(() => setDebounced(query), 300);'},
+      {text: 'She types **a** before the 300 milliseconds are up. The cleanup cancels the old timer and a new one starts for "ana". No request was sent for "an".', on: ['input', 'timer'], skip: ['api'], n: {input: '"ana"', timer: 'restarted', api: 'still no request'}, code: 'return () => clearTimeout(t);   // cleanup: cancel the old timer'},
+      {text: 'She stops typing. After 300 quiet milliseconds the timer fires and exactly **one** request goes out for "ana".', on: ['timer', 'api'], n: {input: '"ana"', timer: 'fired', api: '?q=ana → 200 OK'}, code: "fetch('/api/patients?q=' + encodeURIComponent(debounced), {signal})"},
+      {text: 'Three keystrokes, **one** request. On slow mobile data the answer comes faster, and the server does less work for the same result.', on: ['api'], n: {input: 'a → an → ana', timer: 'done', api: '1 request, not 3'}, code: '// typed: a, an, ana   requests sent: 1'},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-mw-b').forEach(b => {
+        const k = b.dataset.k;
+        ['on', 'stop', 'skip'].forEach(c => b.classList.toggle(c, (st[c] || []).includes(k)));
+        b.querySelector('small').textContent = st.n[k];
+      });
+      stage.querySelector('.dg-mw-code').textContent = st.code;
+    },
+  },
+  'effect-cleanup': {
+    title: 'Effect cleanup: cancel the request you no longer need',
+    build() {
+      const box = (k, name) => h('div', {class: 'dg-mw-b', 'data-k': k}, name, h('small', {}, ''));
+      return h('div', {class: 'dg-mw'},
+        h('div', {class: 'dg-mw-row'}, box('r1', 'Request for "an"'), box('r2', 'Request for "ana"'), h('span', {class: 'dg-mw-arrow', 'aria-hidden': 'true'}, '→'), box('screen', 'Results on screen')),
+        h('pre', {class: 'dg-mw-code'}));
+    },
+    steps: [
+      {text: 'The effect runs for "an" and sends a request. The server is busy, so this reply will take 1.5 seconds.', on: ['r1'], skip: ['r2'], n: {r1: 'sent, slow (1.5 s)', r2: 'not yet', screen: 'Loading…'}, code: "useEffect(() => {\n  const ctrl = new AbortController();\n  fetch(url, {signal: ctrl.signal}).then(…);"},
+      {text: 'The nurse types one more letter. Before React runs the effect again, it runs the **cleanup** of the old one, which aborts the "an" request.', stop: ['r1'], skip: ['r2'], n: {r1: 'aborted', r2: 'not yet', screen: 'Loading…'}, code: '  return () => ctrl.abort();   // cleanup\n}, [debounced]);'},
+      {text: 'The effect runs again for "ana". Its reply arrives quickly, and the 3 matching patients appear.', on: ['r2', 'screen'], skip: ['r1'], n: {r1: 'aborted', r2: 'fast (0.2 s) → 200', screen: '3 patients for "ana"'}, code: 'setResults(data);   // only the request that is still wanted'},
+      {text: 'Without the cleanup, the slow "an" reply would arrive **last** and replace the list with 8 wrong patients. This bug is called a **race condition**.', on: ['r1'], stop: ['screen'], n: {r1: 'arrives last!', r2: 'fast (0.2 s) → 200', screen: '8 patients for "an" ✗'}, code: '// no cleanup: the last reply to ARRIVE wins,\n// not the last request the user made'},
+      {text: 'An aborted `fetch` rejects with an **AbortError**. Ignore it in your `catch`: you cancelled it on purpose, so it is not an error to show.', on: ['screen'], skip: ['r1'], n: {r1: 'AbortError (ignored)', r2: '200 OK', screen: '3 patients for "ana"'}, code: "} catch (e) {\n  if (e.name === 'AbortError') return;   // cancelled on purpose\n  setError('Could not search. Try again.');\n}"},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-mw-b').forEach(b => {
+        const k = b.dataset.k;
+        ['on', 'stop', 'skip'].forEach(c => b.classList.toggle(c, (st[c] || []).includes(k)));
+        b.querySelector('small').textContent = st.n[k];
+      });
+      stage.querySelector('.dg-mw-code').textContent = st.code;
+    },
+  },
+  'optimistic': {
+    title: 'Optimistic update, with rollback',
+    build() {
+      const box = (k, name) => h('div', {class: 'dg-mw-b', 'data-k': k}, name, h('small', {}, ''));
+      return h('div', {class: 'dg-mw'},
+        h('div', {class: 'dg-mw-row'}, box('ui', 'Screen'), h('span', {class: 'dg-mw-arrow', 'aria-hidden': 'true'}, '→'), box('api', 'POST /api/bookings'), h('span', {class: 'dg-mw-arrow', 'aria-hidden': 'true'}, '→'), box('state', 'slots state')),
+        h('pre', {class: 'dg-mw-code'}));
+    },
+    steps: [
+      {text: 'The patient taps **Book** on 9:30 AM. Instead of waiting, the app marks the slot as booked right away, so the tap feels instant.', on: ['ui', 'state'], skip: ['api'], n: {ui: '9:30 AM · Booked ✓', api: 'not sent yet', state: 'mine: true'}, code: 'const before = slots;   // keep a copy, in case we must undo\nsetSlots(slots.map(x => x.id === id ? {...x, mine: true} : x));'},
+      {text: 'At the same time, the real request goes to the server. The buttons stay disabled until it answers.', on: ['api'], n: {ui: '9:30 AM · Booked ✓', api: 'on its way…', state: 'mine: true'}, code: "const res = await fetch('/api/bookings', {method: 'POST', …});"},
+      {text: 'Usually the server replies **201 Created**. The guess was right, so the app only adds a confirmation message.', on: ['ui', 'api'], n: {ui: 'Booked 9:30 AM for Ana Reyes', api: '201 Created', state: 'mine: true'}, code: "if (res.ok) setNotice('Booked ' + b.time + ' for ' + b.patient);"},
+      {text: 'Sometimes another patient booked it a moment earlier, and the server replies **409 Conflict**. The app must **roll back**: put the old list back.', stop: ['api'], on: ['state'], n: {ui: '9:30 AM · Booked ✓ (wrong)', api: '409 Conflict', state: 'rolled back'}, code: 'if (!res.ok) setSlots(before);   // rollback'},
+      {text: 'Then it explains what happened in plain words and reloads the free slots. Never leave the screen showing something that is not true.', on: ['ui'], n: {ui: 'Sorry, 9:30 AM was just booked', api: 'GET /api/slots', state: 'fresh from server'}, code: 'setError(data.error);   // in a role="alert" message\nload();               // fresh list from the server'},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-mw-b').forEach(b => {
+        const k = b.dataset.k;
+        ['on', 'stop', 'skip'].forEach(c => b.classList.toggle(c, (st[c] || []).includes(k)));
+        b.querySelector('small').textContent = st.n[k];
+      });
+      stage.querySelector('.dg-mw-code').textContent = st.code;
+    },
+  },
   'three-tier': {
     title: 'Where each part of a web system lives',
     build() {
@@ -1738,6 +1846,7 @@ function workspace(lab, files, opts) {
   };
   const frame = sandboxFrame('preview', 'Live preview');
   const checker = sandboxFrame('checker', 'Checker');
+  checker.setAttribute('aria-hidden', 'true'); checker.tabIndex = -1;   // invisible helper frame: keep it out of reach
   const logs = h('ol', {class: 'logs'});
   const logCount = h('span', {}, '0');
   const consoleBox = h('details', {class: 'console'}, h('summary', {}, 'Console (', logCount, ')'), logs);
@@ -2221,6 +2330,10 @@ function lessonArticle(lab, video) {
   if (lab.summary && lab.summary.length) parts.push(['Remember', h('section', {}, h('h2', {}, 'Remember'), h('ul', {class: 'l-points'}, lab.summary.map(p => h('li', {}, rich(p)))))]);
   if (lab.tasks && lab.tasks.length) parts.push(['What you will do', h('section', {}, h('h2', {}, 'What you will do'),
     h('ol', {class: 'task-preview'}, lab.tasks.map(t => h('li', {}, rich(t.text)))))]);
+  if (lab.refs && lab.refs.length) parts.push(['References', h('section', {}, h('h2', {}, 'References'),
+    h('p', {class: 'muted'}, 'Official documentation and standards used by professional developers. They open in a new tab.'),
+    h('ul', {class: 'l-refs'}, lab.refs.map(([t, url, note]) => h('li', {},
+      h('a', {href: url, target: '_blank', rel: 'noopener noreferrer'}, t), h('small', {}, ' · ' + new URL(url).hostname.replace(/^www\./, '')), note ? h('div', {}, rich(note)) : null))))]);
   const links = parts.map(([title, el], i) => h('button', {type: 'button', class: 'toc-link', onclick: () => el.scrollIntoView({behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start'})}, title));
   if ('IntersectionObserver' in window) {
     const io = new IntersectionObserver(es => es.forEach(e => {

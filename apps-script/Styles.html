@@ -207,7 +207,8 @@ textarea.code::selection{background:rgba(96,165,250,.38);color:transparent}
 @media (prefers-reduced-motion:reduce){.task-cm.now{animation:none;background:rgba(250,204,21,.3)}}
 textarea.code:focus-visible{box-shadow:none}
 iframe.preview{display:block;width:100%;height:calc(clamp(420px,calc(100vh - 230px),900px) - 37px);border:0;background:#fff}
-iframe.checker{position:absolute;left:-10000px;top:0;width:1024px;height:768px;border:0;visibility:hidden}
+/* in the viewport but invisible: browsers slow timers to 1/s in hidden or off-screen frames, which made checks crawl */
+iframe.checker{position:fixed;left:0;top:0;width:1024px;height:768px;border:0;opacity:0;pointer-events:none;z-index:-1}
 .console{border-top:1px solid var(--border);font-size:13px;background:#fff}
 .console summary{cursor:pointer;padding:8px 12px;font-weight:500;color:var(--muted-fg)}
 .logs{margin:0;padding:4px 12px 8px 32px;max-height:140px;overflow:auto;font:12px/1.6 var(--mono)}
@@ -438,6 +439,7 @@ button.toc-link:hover{color:var(--foreground);background:var(--accent)}button.to
 .l-note.warn{background:#fff7ed;border-color:#fed7aa}.l-note.warn>strong{color:#9a3412}
 .l-note.ph{background:#f0fdf4;border-color:#bbf7d0}.l-note.ph>strong{color:#166534}
 .l-note.try{background:#faf5ff;border-color:#e9d5ff}.l-note.try>strong{color:#6b21a8}
+.l-refs{margin:0;padding-left:20px;display:grid;gap:8px}.l-refs a{font-weight:600;color:var(--primary);text-underline-offset:3px}.l-refs small{color:var(--muted-fg)}.l-refs div{color:var(--muted-fg);font-size:14px}
 .l-terms{display:grid;grid-template-columns:max-content 1fr;gap:8px 18px;margin:0;max-width:760px}.l-terms dt{font-weight:600}.l-terms dd{margin:0}
 @media(max-width:640px){.l-terms{grid-template-columns:1fr;gap:2px}.l-terms dd{margin-bottom:10px}}
 .selfcheck{display:grid;gap:14px;max-width:760px}.sc-q{border:1px solid var(--border);border-radius:10px;padding:12px 14px}.sc-q>p{margin:0 0 8px}

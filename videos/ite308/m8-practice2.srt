@@ -1,0 +1,179 @@
+1
+00:00:00,375 --> 00:00:02,613
+Let's Practice eight point two.
+
+2
+00:00:02,613 --> 00:00:04,938
+In this demonstration you build the health center's
+
+3
+00:00:04,938 --> 00:00:08,350
+patient search: fast on slow data, and never
+
+4
+00:00:08,350 --> 00:00:10,575
+showing the wrong patients.
+
+5
+00:00:11,226 --> 00:00:12,638
+Start with the lesson.
+
+6
+00:00:12,638 --> 00:00:15,526
+The diagram shows why an old, slow request
+
+7
+00:00:15,526 --> 00:00:18,039
+can overwrite new results, and how the effect
+
+8
+00:00:18,039 --> 00:00:19,651
+cleanup cancels it.
+
+9
+00:00:19,651 --> 00:00:22,326
+When you are ready, click Start.
+
+10
+00:00:23,001 --> 00:00:25,164
+Open script dot js.
+
+11
+00:00:25,164 --> 00:00:27,164
+The search box and the results list are
+
+12
+00:00:27,164 --> 00:00:29,813
+ready, but nothing searches yet.
+
+13
+00:00:29,813 --> 00:00:32,601
+The patient API is built into the preview,
+
+14
+00:00:32,601 --> 00:00:35,576
+and every call appears in the Console.
+
+15
+00:00:36,227 --> 00:00:37,739
+Tasks one and two.
+
+16
+00:00:37,739 --> 00:00:39,852
+An effect that depends on query fetches the
+
+17
+00:00:39,852 --> 00:00:42,952
+matching patients. Encode the text, so names with
+
+18
+00:00:42,952 --> 00:00:45,714
+spaces work. Fewer than two letters?
+
+19
+00:00:45,714 --> 00:00:47,564
+No request, just a hint.
+
+20
+00:00:47,564 --> 00:00:49,839
+Type a n a, and watch the Console:
+
+21
+00:00:49,839 --> 00:00:52,352
+two requests, one per letter.
+
+22
+00:01:00,675 --> 00:01:02,537
+Now the professional version.
+
+23
+00:01:02,537 --> 00:01:04,950
+A timer waits three hundred milliseconds after the
+
+24
+00:01:04,950 --> 00:01:07,750
+last key, and its cleanup cancels the old
+
+25
+00:01:07,750 --> 00:01:10,887
+timer. The search gets an abort controller, and
+
+26
+00:01:10,887 --> 00:01:12,975
+its cleanup aborts a request that is no
+
+27
+00:01:12,975 --> 00:01:16,775
+longer needed. Loading, empty and error states say
+
+28
+00:01:16,775 --> 00:01:19,350
+what is happening in plain words.
+
+29
+00:01:33,216 --> 00:01:35,978
+Task six. A ref gives you the real
+
+30
+00:01:35,978 --> 00:01:39,241
+input element. Focus it when the page opens,
+
+31
+00:01:39,241 --> 00:01:41,416
+and again after Clear, so the nurse can
+
+32
+00:01:41,416 --> 00:01:43,591
+type the next name right away, with or
+
+33
+00:01:43,591 --> 00:01:45,266
+without a mouse.
+
+34
+00:01:56,483 --> 00:01:59,308
+Task seven. Move the search state and both
+
+35
+00:01:59,308 --> 00:02:01,970
+effects into a custom hook called use patient
+
+36
+00:02:01,970 --> 00:02:04,895
+search. The app now reads like a description
+
+37
+00:02:04,895 --> 00:02:06,833
+of the screen, and the hook is ready
+
+38
+00:02:06,833 --> 00:02:08,996
+to reuse in the mini project.
+
+39
+00:02:08,996 --> 00:02:11,383
+All seven tasks pass.
+
+40
+00:02:12,084 --> 00:02:14,496
+Answer the reflection in your own words.
+
+41
+00:02:14,496 --> 00:02:17,621
+Then click Submit, and click again to confirm.
+
+42
+00:02:17,621 --> 00:02:20,084
+Your grade appears right away.
+
+43
+00:02:29,165 --> 00:02:31,977
+That's it. Next, in Let's Practice eight point
+
+44
+00:02:31,977 --> 00:02:34,490
+three, you will make booking feel instant, and
+
+45
+00:02:34,490 --> 00:02:36,240
+keep it truthful.
