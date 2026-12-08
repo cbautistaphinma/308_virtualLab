@@ -522,6 +522,17 @@ button.busy:not(.ghost)::after{border-color:var(--primary-fg);border-right-color
 .dg-rs-input{font-size:12px;padding:4px 8px;border:1px solid var(--border);border-radius:6px}.dg-rs-input.empty{color:var(--muted-fg)}
 .dg-rs-book{justify-self:start;font-size:12px;padding:4px 12px;border-radius:6px;background:#16a34a;color:#fff;transition:all .3s}.dg-rs-book.off{background:#d4d4d8;color:#71717a}
 .dg-rs-done{margin:0;font-size:13px;font-weight:600;color:#16a34a}
+.dg-mw{display:grid;gap:10px}.dg-mw-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.dg-mw-b{border:1px solid var(--border);border-radius:8px;padding:6px 10px;font:600 12px var(--mono);background:#fafafa;color:#18181b;transition:all .3s}
+.dg-mw-b small{display:block;font-weight:400;font-size:10px;color:#71717a}.dg-mw-arrow{color:#a1a1aa}
+.dg-mw-b.on{border-color:var(--primary);background:#fff;box-shadow:0 0 0 2px color-mix(in srgb,var(--primary) 35%,transparent)}
+.dg-mw-b.stop{border-color:#dc2626;box-shadow:0 0 0 2px #fecaca}.dg-mw-b.skip{opacity:.35;text-decoration:line-through}
+.dg-mw-code,.dg-crud-q code{margin:0;font:12px/1.5 var(--mono);background:#18181b;color:#e4e4e7;border-radius:8px;padding:8px 10px;white-space:pre-wrap;min-height:3em}
+.dg-crud{display:grid;gap:10px}.dg-crud-q{display:grid;gap:4px;justify-items:start}.dg-crud-q code{min-height:0}
+.dg-crud-st{font-size:12px;padding:2px 8px;border-radius:99px}.dg-crud-st.s2{background:#dcfce7;color:#166534}.dg-crud-st.s4{background:#fef3c7;color:#92400e}
+.dg-crud-t{border-collapse:collapse;font-size:12px;width:100%}.dg-crud-t th,.dg-crud-t td{border:1px solid var(--border);padding:4px 6px;text-align:left}
+.dg-crud-t th{font-family:var(--mono);font-weight:600;background:#fafafa}.dg-crud-t tr{transition:all .3s}.dg-crud-t tr.on td{background:#fef9c3}
+.dg-crud-t tr.gone td{background:#fee2e2;text-decoration:line-through;color:#991b1b}
 .dg-rl{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:start}
 @media(max-width:640px){.dg-rl{grid-template-columns:1fr}}
 .dg-rl-box{border:1px solid var(--border);border-radius:8px;padding:10px;display:grid;gap:4px;transition:all .4s}

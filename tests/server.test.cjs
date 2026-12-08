@@ -129,8 +129,9 @@ test('lab catalog is well formed', () => {
     for (const task of lab.tasks) {
       assert.ok(task.checks.length > 0, lab.id + ': task without checks');
       const walk = c => {
-        assert.ok(['source', 'count', 'text', 'style', 'console', 'click', 'input'].includes(c.type), 'unknown check ' + c.type);
+        assert.ok(['source', 'count', 'text', 'style', 'console', 'click', 'input', 'request'].includes(c.type), 'unknown check ' + c.type);
         if (c.match != null) new RegExp(c.match, 'i');
+        if (c.type === 'request') { assert.ok(lab.server && /^\//.test(c.path), lab.id + ': request checks need a server lab and a /path'); return; }
         if (c.type !== 'source' && c.type !== 'console') assert.ok(c.sel, 'selector required');
         if (c.type === 'click' || (c.type === 'input' && c.then)) walk(c.then.type ? c.then : Object.assign({type: 'text'}, c.then));
       };
@@ -262,4 +263,9 @@ test('waiting quizzes are graded once the key is in the sheet', () => {
 test('every code task has a written hint for students who are stuck', () => {
   const missing = app.LABS_.filter(l => l.type === 'code').flatMap(l => l.tasks.filter(t => !t.hint).map(t => l.id + ': ' + t.text));
   assert.equal(missing.length, 0, missing.join('\n'));
+});
+
+test('lesson text never puts ** right next to a `code` span (rich() would leak bold into the rest of the line)', () => {
+  const bad = app.LABS_.filter(l => /\*\*`|`\*\*/.test(JSON.stringify(l))).map(l => l.id);
+  assert.equal(bad.length, 0, bad.join(', '));
 });

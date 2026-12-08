@@ -521,7 +521,7 @@ function cleanWork_(lab, data, submit) {
     if ((lab.files || []).indexOf('js') >= 0) work.answers = JSON.stringify({js: text(data.js, LIMITS_.html, 'the JavaScript')});
     const auto = Number(data.auto);
     work.auto = Number.isFinite(auto) ? Math.max(0, Math.min(100, Math.round(auto))) : '';
-    if (submit && !work.html.trim()) throw new Error('Your HTML is empty.');
+    if (submit && lab.server ? !String(data.js || '').trim() : submit && !work.html.trim()) throw new Error(lab.server ? 'Your server.js is empty.' : 'Your HTML is empty.');
   }
   if (submit && lab.reflection && !work.reflection.trim()) throw new Error('Answer the reflection question before submitting.');
   return work;

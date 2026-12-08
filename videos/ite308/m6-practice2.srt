@@ -1,0 +1,191 @@
+1
+00:00:00,375 --> 00:00:02,688
+Let's Practice six point two.
+
+2
+00:00:02,688 --> 00:00:04,875
+In this demonstration, you will build the back
+
+3
+00:00:04,875 --> 00:00:06,800
+end of a clinic staff portal:
+
+4
+00:00:06,800 --> 00:00:09,575
+staff log in, see their dashboard, and log
+
+5
+00:00:09,575 --> 00:00:12,250
+out, and strangers are kept out.
+
+6
+00:00:12,900 --> 00:00:14,363
+Start with the lesson.
+
+7
+00:00:14,363 --> 00:00:16,775
+The diagram shows a request passing through the
+
+8
+00:00:16,775 --> 00:00:20,638
+middleware chain. Each middleware either replies, or calls
+
+9
+00:00:20,638 --> 00:00:22,600
+next to pass the request on.
+
+10
+00:00:22,600 --> 00:00:25,250
+When you are ready, click Start.
+
+11
+00:00:25,925 --> 00:00:28,225
+Your code is server dot js.
+
+12
+00:00:28,225 --> 00:00:30,638
+It runs on a small Express server inside
+
+13
+00:00:30,638 --> 00:00:32,925
+the preview. On the right is a request
+
+14
+00:00:32,925 --> 00:00:34,863
+tester, like Postman.
+
+15
+00:00:34,863 --> 00:00:37,113
+Press a request, and you see the status
+
+16
+00:00:37,113 --> 00:00:39,250
+code and the reply.
+
+17
+00:00:39,900 --> 00:00:42,000
+Task one: a logger.
+
+18
+00:00:42,000 --> 00:00:44,125
+app dot use adds a middleware for every
+
+19
+00:00:44,125 --> 00:00:47,025
+request. It prints the method and the URL,
+
+20
+00:00:47,025 --> 00:00:48,512
+then calls next.
+
+21
+00:00:48,512 --> 00:00:51,675
+Forget next, and every request hangs.
+
+22
+00:00:52,375 --> 00:00:55,162
+Add express dot json, so routes can read
+
+23
+00:00:55,162 --> 00:00:58,087
+JSON. Then add sessions.
+
+24
+00:00:58,087 --> 00:01:00,475
+The secret comes from the dot env file,
+
+25
+00:01:00,475 --> 00:01:02,337
+never typed in the code.
+
+26
+00:01:02,337 --> 00:01:05,875
+saveUninitialized false means visitors who never log in
+
+27
+00:01:05,875 --> 00:01:07,575
+get no session.
+
+28
+00:01:08,226 --> 00:01:10,488
+The login route finds the user.
+
+29
+00:01:10,488 --> 00:01:13,139
+A wrong password gets four oh one.
+
+30
+00:01:13,139 --> 00:01:15,313
+A good login saves the name and role
+
+31
+00:01:15,313 --> 00:01:16,438
+in the session.
+
+32
+00:01:16,438 --> 00:01:18,813
+Send it, and see the welcome message, and
+
+33
+00:01:18,813 --> 00:01:20,726
+the session cookie.
+
+34
+00:01:34,103 --> 00:01:36,578
+requireLogin is your own middleware.
+
+35
+00:01:36,578 --> 00:01:38,178
+No user in the session?
+
+36
+00:01:38,178 --> 00:01:40,616
+Reply four oh one, and return.
+
+37
+00:01:40,616 --> 00:01:42,703
+Put it in front of the dashboard route.
+
+38
+00:01:42,703 --> 00:01:44,816
+Logged in, you get two hundred.
+
+39
+00:01:44,816 --> 00:01:47,678
+Clear the cookies, and you are locked out.
+
+40
+00:02:01,764 --> 00:02:04,777
+Last, logout destroys the session on the server.
+
+41
+00:02:04,777 --> 00:02:07,114
+All seven tasks pass.
+
+42
+00:02:11,763 --> 00:02:14,601
+Answer the reflection, then click Submit, and click
+
+43
+00:02:14,601 --> 00:02:16,126
+again to confirm.
+
+44
+00:02:16,126 --> 00:02:18,563
+Your grade appears right away.
+
+45
+00:02:26,834 --> 00:02:29,822
+That's it. Next, in Let's Practice six point
+
+46
+00:02:29,822 --> 00:02:32,084
+three, you will connect to a database and
+
+47
+00:02:32,084 --> 00:02:35,109
+build the create, read, update and delete routes
+
+48
+00:02:35,109 --> 00:02:37,034
+for patient records.

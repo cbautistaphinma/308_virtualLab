@@ -161,7 +161,7 @@ const safeJson = v => JSON.stringify(v).replace(/</g, '\\u003c');
 function hookScript(n) {
   return '<script>(function(){var N=' + safeJson(n) + ';window.__labLogs=[];function send(m){m.__lab=N;try{parent.postMessage(m,"*")}catch(e){}}' +
     '["log","info","warn","error"].forEach(function(k){var o=console[k];console[k]=function(){var t=[].map.call(arguments,function(a){try{return typeof a==="object"?JSON.stringify(a):String(a)}catch(e){return String(a)}}).join(" ");window.__labLogs.push(t);send({log:{level:k,text:t}});if(o)o.apply(console,arguments)}});' +
-    'window.__labErrs=[];window.addEventListener("error",function(e){var t=(e.message||"Error")+(e.lineno?" (line "+e.lineno+")":"");window.__labLogs.push(t);window.__labErrs.push(t);send({log:{level:"error",text:t}})});})();<\/script>';
+    'window.__labErrs=[];window.addEventListener("error",function(e){var t=(e.message||"Error").replace("Failed to execute \'appendChild\' on \'Node\': ","")+(e.lineno?" (line "+e.lineno+")":"");window.__labLogs.push(t);window.__labErrs.push(t);send({log:{level:"error",text:t}})});})();<\/script>';
 }
 function checkerScript(lab, n) {
   const tasks = lab.tasks.map(t => t.checks);
@@ -180,21 +180,23 @@ function checkerScript(lab, n) {
     'return no(E.length===1?q(c.sel)+" shows \\""+cut(E[0].textContent)+"\\", not what the task asks for.":"None of the "+E.length+" "+q(c.sel)+" show what the task asks for (the first shows \\""+cut(E[0].textContent)+"\\").")}' +
     'if(c.type==="style"){var E=els(c.sel);if(!E.length)return no("No element matches "+q(c.sel)+" yet.");if(E.some(function(e){return re(c.match).test(getComputedStyle(e)[c.prop])}))return true;' +
     'return no(q(c.sel)+" has "+c.prop.replace(/[A-Z]/g,function(m){return "-"+m.toLowerCase()})+": "+cut(getComputedStyle(E[0])[c.prop])+", not what the task asks for.")}' +
+    'if(c.type==="request"){if(!window.__labCheck)return no("The server did not start. Open the Console below to look for an error.");var o=await window.__labCheck(c);return o.ok||no(o.why)}' +
     'if(c.type==="console")return (window.__labLogs||[]).some(function(t){return re(c.match).test(t)})||no("The Console does not show the expected message yet.");' +
     'if(c.type==="click"){var b=els(c.sel)[0];if(!b)return no("No element matches "+q(c.sel)+", so there is nothing to click.");b.click();await tick();' +
     'var t=c.then.type?c.then:{type:"text",sel:c.then.sel,match:c.then.match};return await chk(t)||no("After clicking "+q(c.sel)+": "+Y)}' +
     'if(c.type==="input"){var f=els(c.sel)[0];if(!f)return no("No element matches "+q(c.sel)+", so there is nowhere to type.");setVal(f,c.value);f.dispatchEvent(new Event("input",{bubbles:true}));f.dispatchEvent(new Event("change",{bubbles:true}));await tick();' +
     'return c.then?(await chk(c.then)||no((c.value.trim()?"After typing \\""+c.value+"\\"":"After clearing or typing only spaces")+" in "+q(c.sel)+": "+Y)):true}' +
     'return null}' +
-    'async function run(){var r=[],w=[];for(var i=0;i<T.length;i++){var row=[],why="";for(var j=0;j<T[i].length;j++){var v;Y="";try{v=await chk(T[i][j])}catch(e){v=no("Checking this task hit an error: "+e.message)}row.push(v);if(v===false&&!why)why=Y}r.push(row);w.push(why)}' +
+    'async function run(){if(window.__labReady)await window.__labReady;var r=[],w=[];for(var i=0;i<T.length;i++){var row=[],why="";for(var j=0;j<T[i].length;j++){var v;Y="";try{v=await chk(T[i][j])}catch(e){v=no("Checking this task hit an error: "+e.message)}row.push(v);if(v===false&&!why)why=Y}r.push(row);w.push(why)}' +
     'parent.postMessage({__lab:N,checks:r,why:w,errs:window.__labErrs||[]},"*")}' +
-    'function go(){setTimeout(run,' + (lab.react ? 1200 : 300) + ')}if(document.readyState==="complete")go();else window.addEventListener("load",go);})();<\/script>';
+    'function go(){setTimeout(run,' + (lab.react ? 1200 : lab.server ? 50 : 300) + ')}if(document.readyState==="complete")go();else window.addEventListener("load",go);})();<\/script>';
 }
 /** Source checks need the raw files, so they run here; DOM/style/console/click checks run in the frame. */
 function sourceCheck(c, files) {
   return new RegExp(c.match, 'i').test(c.file === 'css' ? files.css || '' : c.file === 'js' ? files.js || '' : files.html || '');
 }
 function compose(lab, files, n, withChecks) {
+  if (lab.server) return serverPage(lab, files, n, withChecks);
   let html = files.html || '';
   const fl = lab.files || ['html'];
   if (fl.includes('css')) {
@@ -239,18 +241,365 @@ function runChecks(frame, lab, files) {
       const why = lab.tasks.map(() => '');
       const results = lab.tasks.map((t, i) => t.checks.every((c, j) => {
         const pass = c.type === 'source' ? sourceCheck(c, files) : Boolean(raw && raw[i] && raw[i][j]);
-        if (!pass && !why[i]) why[i] = c.type === 'source' ? 'Your ' + FILE_NAMES[c.file || 'html'] + ' does not do this yet.'
+        if (!pass && !why[i]) why[i] = c.type === 'source' ? 'Your ' + fileName(lab, c.file || 'html') + ' does not do this yet.'
           : !raw ? 'The preview did not finish loading. Open the Console below to look for an error.'
           : (err ? 'Your code has an error: ' + String(err).split('\n')[0].replace(/^Uncaught /, '').replace('/Inline Babel script: ', '').replace(/\((\d+):\d+\)/, '(line $1)').slice(0, 160) + ' Fix it first. ' : '') + ((d.why && d.why[i]) || '');
         return pass;
       }));
       ok({results, why, score: Math.round(results.filter(Boolean).length / lab.tasks.length * 100)});
     };
-    const timer = setTimeout(() => done(null), lab.react ? 20000 : 6000); // React labs load React + Babel first
+    const timer = setTimeout(() => done(null), lab.react || lab.server ? 20000 : 6000); // React labs load React + Babel first; server labs load SQLite
     frame._cancel = () => { clearTimeout(timer); frame._cancel = null; ok(null); };
     bus.set(n, {win: frame.contentWindow, fn: d => { if (d.checks) done(d); }});
     frame.srcdoc = compose(lab, files, n, true);
   });
+}
+// ================= server labs (Module 6+) =================
+// `lab.server`: the student's server.js runs inside the sandboxed preview on a small Express-compatible
+// runtime (express, express-session, better-sqlite3 on SQLite/WebAssembly, dotenv), with a request
+// tester in place of a browser page. The same code runs on Node with `npm i express express-session better-sqlite3 dotenv`.
+const SQLJS = 'https://unpkg.com/sql.js@1.10.3/dist/';
+const STATUS_TEXT = {200: 'OK', 201: 'Created', 204: 'No Content', 302: 'Found', 400: 'Bad Request', 401: 'Unauthorized',
+  403: 'Forbidden', 404: 'Not Found', 409: 'Conflict', 422: 'Unprocessable Entity', 500: 'Internal Server Error'};
+function labServer(cfg) {
+  var SQL = null, server = null, store = {}, jar = {};
+  var ST = cfg.statusText;
+  function report(e) {
+    var m = String(e && e.stack || '').match(/server\.js:(\d+)/);
+    var t = (e && e.name ? e.name + ': ' : '') + (e && e.message || String(e)) + (m ? ' (line ' + m[1] + ')' : '');
+    (window.__labErrs = window.__labErrs || []).push(t);
+    console.error(t);
+  }
+  function rid() { return Math.random().toString(36).slice(2, 12) + Date.now().toString(36); }
+  function readCookie(header, name) {
+    var hit = String(header || '').split(/;\s*/).filter(function (p) { return p.indexOf(name + '=') === 0; })[0];
+    return hit ? decodeURIComponent(hit.slice(name.length + 1)) : '';
+  }
+  function compile(path, prefix) {
+    var keys = [];
+    var src = String(path).replace(/[.+*?^$()[\]{}|\\]/g, function (ch) { return '\\' + ch; }).replace(/\/:(\w+)/g, function (_, k) { keys.push(k); return '/([^/]+)'; });
+    return {keys: keys, re: new RegExp('^' + (src === '/' && prefix ? '' : src) + (prefix ? '(?=/|$)' : '/?$'), 'i')};
+  }
+
+  // ---------- express ----------
+  function express() {
+    var layers = [];
+    function add(method, path, fns) {
+      fns.forEach(function (fn) {
+        if (typeof fn !== 'function') throw new TypeError('app.' + (method ? method.toLowerCase() : 'use') + '() requires a middleware function but got a ' + typeof fn);
+        var c = compile(path, !method);
+        layers.push({method: method, keys: c.keys, re: c.re, fn: fn});
+      });
+    }
+    var app = function () {};
+    app.use = function (p) {
+      var a = [].slice.call(arguments);
+      add(null, typeof p === 'string' ? a.shift() : '/', a);
+      return app;
+    };
+    ['get', 'post', 'put', 'patch', 'delete'].forEach(function (m) {
+      app[m] = function (p) { add(m.toUpperCase(), p, [].slice.call(arguments, 1)); return app; };
+    });
+    app.set = app.enable = app.disable = function () { return app; };
+    app.listen = function (port, cb) {
+      server = {app: app, port: port || 3000};
+      status();
+      if (typeof cb === 'function') setTimeout(cb);
+      return {close: function () { server = null; status(); }};
+    };
+    app._handle = function (rq, wait) {
+      return new Promise(function (resolve) {
+        var qi = rq.path.indexOf('?'), path = qi < 0 ? rq.path : rq.path.slice(0, qi), query = {};
+        if (qi >= 0) rq.path.slice(qi + 1).split('&').forEach(function (kv) {
+          if (!kv) return; var p = kv.split('='); query[decodeURIComponent(p[0])] = decodeURIComponent((p[1] || '').replace(/\+/g, ' '));
+        });
+        var req = {method: rq.method, url: rq.path, originalUrl: rq.path, path: path, query: query, params: {}, headers: rq.headers,
+          body: undefined, _raw: rq.body, app: app, ip: '127.0.0.1'};
+        req.get = req.header = function (n) { return req.headers[String(n).toLowerCase()]; };
+        var finished = false, hooks = [], timer;
+        var res = {statusCode: 200, headersSent: false, locals: {}, _headers: {}, req: req};
+        req.res = res;
+        res.status = function (c) { res.statusCode = c; return res; };
+        res.set = res.setHeader = res.header = function (k, v) { res._headers[String(k).toLowerCase()] = v; return res; };
+        res.get = res.getHeader = function (k) { return res._headers[String(k).toLowerCase()]; };
+        res.cookie = function (n, v, o) {
+          var c = n + '=' + encodeURIComponent(v) + '; Path=/' + (o && o.httpOnly ? '; HttpOnly' : '') + (o && o.maxAge != null ? '; Max-Age=' + Math.floor(o.maxAge / 1000) : '');
+          res._headers['set-cookie'] = (res._headers['set-cookie'] || []).concat(c); return res;
+        };
+        res.clearCookie = function (n) {
+          res._headers['set-cookie'] = (res._headers['set-cookie'] || []).concat(n + '=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT'); return res;
+        };
+        res.json = function (o) {
+          if (!res._headers['content-type']) res._headers['content-type'] = 'application/json; charset=utf-8';
+          return res.end(JSON.stringify(o === undefined ? null : o));
+        };
+        res.send = function (b) {
+          if (b !== null && typeof b === 'object') return res.json(b);
+          if (!res._headers['content-type']) res._headers['content-type'] = 'text/html; charset=utf-8';
+          return res.end(b == null ? '' : String(b));
+        };
+        res.sendStatus = function (c) { res.statusCode = c; res._headers['content-type'] = 'text/plain; charset=utf-8'; return res.end(ST[c] || String(c)); };
+        res.redirect = function (u) { res.statusCode = 302; res._headers.location = u; return res.end('Found. Redirecting to ' + u); };
+        res._hook = function (fn) { hooks.push(fn); };
+        res.end = function (b) {
+          if (finished) {
+            var e = new Error('Cannot set headers after they are sent to the client. Did you send two responses (forgot a `return`)?');
+            e.name = 'Error [ERR_HTTP_HEADERS_SENT]'; report(e); return res;
+          }
+          hooks.forEach(function (fn) { try { fn(); } catch (e) { report(e); } });
+          finished = res.headersSent = true; clearTimeout(timer);
+          resolve({status: res.statusCode, headers: res._headers, body: b == null ? '' : String(b)});
+          return res;
+        };
+        timer = setTimeout(function () { if (!finished) { finished = true; resolve({status: 0, headers: {}, body: '', hang: true}); } }, wait || 3000);
+        var i = 0;
+        function next(err) {
+          if (err === 'route') err = undefined;
+          while (i < layers.length) {
+            var L = layers[i++];
+            if (L.method && L.method !== req.method) continue;
+            var m = L.re.exec(req.path);
+            if (!m) continue;
+            var isErr = L.fn.length === 4;
+            if (err ? !isErr : isErr) continue;
+            req.params = {};
+            L.keys.forEach(function (k, j) { req.params[k] = decodeURIComponent(m[j + 1]); });
+            try {
+              var r = err ? L.fn(err, req, res, next) : L.fn(req, res, next);
+              if (r && typeof r.then === 'function') r.then(null, function (e) { next(e || new Error('A promise was rejected')); });
+            } catch (e) { next(e); }
+            return;
+          }
+          if (finished) return;
+          if (err) {
+            var code = err.status || err.statusCode || 500;
+            if (code >= 500) report(err);
+            res.statusCode = code; res._headers = {'content-type': 'text/html; charset=utf-8'};
+            res.end(code < 500 ? err.message : 'Internal Server Error');
+          } else {
+            res.statusCode = 404; res._headers['content-type'] = 'text/html; charset=utf-8';
+            res.end('Cannot ' + req.method + ' ' + req.path);
+          }
+        }
+        next();
+      });
+    };
+    return app;
+  }
+  express.json = function () {
+    return function jsonParser(req, res, next) {
+      if (req.body === undefined) req.body = {};
+      if (req._raw && /json/i.test(req.headers['content-type'] || '')) {
+        try { req.body = JSON.parse(req._raw); } catch (e) {
+          var er = new SyntaxError('Bad JSON in the request body: ' + e.message); er.status = 400; return next(er);
+        }
+      }
+      next();
+    };
+  };
+  express.urlencoded = function () { return function (req, res, next) { if (req.body === undefined) req.body = {}; next(); }; };
+  express.static = function () { return function (req, res, next) { next(); }; };
+  express.Router = function () { return express(); };
+
+  // ---------- express-session (memory store) ----------
+  function session(opts) {
+    opts = opts || {};
+    if (!opts.secret) console.warn('express-session: provide a `secret` option (keep it in .env).');
+    var name = opts.name || 'connect.sid', maxAge = opts.cookie && opts.cookie.maxAge;
+    return function sessionMiddleware(req, res, next) {
+      var sid = readCookie(req.headers.cookie, name), isNew = !(sid && store[sid]);
+      function make(id, data) {
+        var s = data || {};
+        Object.defineProperty(s, 'id', {value: id, configurable: true});
+        Object.defineProperty(s, 'destroy', {configurable: true, value: function (cb) { delete store[id]; req.session = undefined; if (cb) cb(); }});
+        Object.defineProperty(s, 'regenerate', {configurable: true, value: function (cb) { delete store[id]; sid = rid(); isNew = true; req.session = make(sid); if (cb) cb(); }});
+        Object.defineProperty(s, 'save', {configurable: true, value: function (cb) { if (cb) cb(); }});
+        return s;
+      }
+      if (isNew) sid = rid();
+      req.session = make(sid, store[sid]);
+      req.sessionID = sid;
+      res._hook(function () {
+        var s = req.session;
+        if (!s) return;
+        if (Object.keys(s).length || opts.saveUninitialized) {
+          store[s.id] = s;
+          if (isNew) res.cookie(name, s.id, {httpOnly: true, maxAge: maxAge});
+        }
+      });
+      next();
+    };
+  }
+
+  // ---------- better-sqlite3 (on sql.js) ----------
+  function bindArgs(a) {
+    if (a.length === 1 && Array.isArray(a[0])) a = a[0];
+    var fix = function (v) { return v === undefined ? null : v === true ? 1 : v === false ? 0 : v; };
+    if (a.length === 1 && a[0] && typeof a[0] === 'object') {
+      var o = {};
+      Object.keys(a[0]).forEach(function (k) { o['@' + k] = o[':' + k] = o['$' + k] = fix(a[0][k]); });
+      return o;
+    }
+    return a.map(fix);
+  }
+  function Database(file) {
+    if (!(this instanceof Database)) return new Database(file);
+    if (!SQL) throw new Error('The database engine did not load. Check your internet connection, then reload the preview.');
+    this.name = file || ':memory:'; this.open = true; this._db = new SQL.Database();
+  }
+  Database.prototype.exec = function (sql) { this._db.exec(String(sql)); return this; };
+  Database.prototype.pragma = function () { return []; };
+  Database.prototype.close = function () { this.open = false; return this; };
+  Database.prototype.prepare = function (sql) {
+    var db = this._db;
+    db.prepare(String(sql)).free();   // like better-sqlite3: bad SQL or a missing table fails here
+    return {
+      source: sql,
+      run: function () {
+        db.run(sql, bindArgs([].slice.call(arguments)));
+        var last = db.exec('SELECT last_insert_rowid()');
+        return {changes: db.getRowsModified(), lastInsertRowid: last.length ? last[0].values[0][0] : 0};
+      },
+      get: function () {
+        var st = db.prepare(sql); st.bind(bindArgs([].slice.call(arguments)));
+        var row = st.step() ? st.getAsObject() : undefined; st.free(); return row;
+      },
+      all: function () {
+        var st = db.prepare(sql), rows = []; st.bind(bindArgs([].slice.call(arguments)));
+        while (st.step()) rows.push(st.getAsObject());
+        st.free(); return rows;
+      },
+    };
+  };
+
+  var modules = {
+    'express': express,
+    'express-session': session,
+    'better-sqlite3': Database,
+    'dotenv': {config: function () { return {parsed: cfg.env}; }},
+  };
+  window.__labRequire = function (n) {
+    if (modules[n]) return modules[n];
+    var e = new Error("Cannot find module '" + n + "'. This lab has: " + Object.keys(modules).join(', ') + '.');
+    e.name = 'Error'; throw e;
+  };
+  window.__labProcess = {env: Object.assign({}, cfg.env), argv: ['node', 'server.js'], platform: 'linux', exit: function () {}, on: function () {}};
+
+  // ---------- the request tester (stands in for Postman / Thunder Client) ----------
+  function send(method, path, body, wait) {
+    if (!server) return Promise.resolve(null);
+    var cookies = Object.keys(jar).map(function (k) { return k + '=' + encodeURIComponent(jar[k]); }).join('; ');
+    var headers = {host: 'localhost:' + server.port, accept: 'application/json'};
+    if (cookies) headers.cookie = cookies;
+    var raw = body == null || body === '' ? '' : typeof body === 'string' ? body : JSON.stringify(body);
+    if (raw) headers['content-type'] = 'application/json';
+    return server.app._handle({method: method, path: path.charAt(0) === '/' ? path : '/' + path, headers: headers, body: raw}, wait).then(function (r) {
+      [].concat(r.headers['set-cookie'] || []).forEach(function (c) {
+        var p = c.split(';')[0], eq = p.indexOf('='), k = p.slice(0, eq), v = decodeURIComponent(p.slice(eq + 1));
+        if (/Expires=Thu, 01 Jan 1970|Max-Age=0\b/i.test(c) || v === '') delete jar[k]; else jar[k] = v;
+      });
+      return r;
+    });
+  }
+  function short(t) { t = String(t).replace(/\s+/g, ' ').trim(); return '`' + (t.length > 70 ? t.slice(0, 67) + '…' : t || '(empty)') + '`'; }
+  var hung = 0;   // during checks, after two requests hang the rest fail at once (no 20-second wait)
+  window.__labCheck = function (c) {
+    var m = c.method || 'GET', label = '`' + m + ' ' + c.path + '`';
+    var hangWhy = label + ' got no reply: a middleware did not call `next()`, or the route never sends a response.';
+    if (!server) return Promise.resolve({ok: false, why: 'Your server is not listening yet. End server.js with `app.listen(3000, ...)`.'});
+    if (hung >= 2) return Promise.resolve({ok: false, why: hangWhy});
+    if (c.fresh) jar = {};
+    return send(m, c.path, c.body, 1500).then(function (r) {
+      if (r.hang) { hung++; return {ok: false, why: hangWhy}; }
+      if (c.status && r.status !== c.status) {
+        return {ok: false, why: label + ' returned ' + r.status + ' ' + (r.status === 404 && /^Cannot /.test(r.body)
+          ? '(' + r.body + '): there is no route for it yet.' : short(r.body) + ', but the task expects ' + c.status + ' ' + (ST[c.status] || '') + '.')};
+      }
+      if (c.match && !new RegExp(c.match, 'i').test(r.body)) return {ok: false, why: label + ' replied ' + short(r.body) + ', which is not what the task asks for.'};
+      if (c.cookie && !jar[c.cookie]) return {ok: false, why: 'After ' + label + ', the tester has no `' + c.cookie + '` cookie: the server did not start a session.'};
+      return {ok: true};
+    });
+  };
+
+  var ui = document.getElementById('tester');
+  ui.innerHTML =
+    '<div class="t-top"><strong>Request tester</strong><span id="t-server" class="t-off">Server not running</span></div>' +
+    (cfg.requests && cfg.requests.length ? '<div class="t-quick" id="t-quick"></div>' : '') +
+    '<form id="t-form" class="t-row"><select id="method" aria-label="Method"><option>GET</option><option>POST</option><option>PUT</option><option>DELETE</option></select>' +
+    '<input id="path" value="/" aria-label="Path" autocomplete="off" spellcheck="false"><button id="send" type="submit">Send</button></form>' +
+    '<textarea id="body" rows="3" spellcheck="false" placeholder=\'Request body (JSON), e.g. {"username": "nurse"}\' aria-label="Request body"></textarea>' +
+    '<section class="t-res" aria-live="polite"><div class="t-row"><span id="status" class="t-status">No request yet</span><span id="t-type"></span></div>' +
+    '<div id="t-cookie-set"></div><pre id="response"></pre></section>' +
+    '<div class="t-foot"><span id="t-jar">Cookies: none</span><button id="clear-cookies" type="button">Clear cookies</button></div>' +
+    (cfg.env && Object.keys(cfg.env).length ? '<details class="t-env"><summary>.env (loaded into process.env)</summary><pre>' +
+      Object.keys(cfg.env).map(function (k) { return k + '=' + cfg.env[k]; }).join('\n').replace(/</g, '&lt;') + '</pre></details>' : '');
+  function $(id) { return document.getElementById(id); }
+  function status() {
+    var s = $('t-server'); if (!s) return;
+    s.textContent = server ? 'Listening on http://localhost:' + server.port : 'Server not running';
+    s.className = server ? 't-on' : 't-off';
+  }
+  function showJar() { var k = Object.keys(jar); $('t-jar').textContent = 'Cookies: ' + (k.length ? k.map(function (n) { return n + '=' + jar[n].slice(0, 8) + '…'; }).join('; ') : 'none'); }
+  function sync() { var m = $('method').value; $('body').hidden = m === 'GET' || m === 'DELETE'; }
+  function go(method, path, body) {
+    $('status').textContent = 'Sending…'; $('status').className = 't-status';
+    send(method, path, body).then(function (r) {
+      if (!r) { $('status').textContent = 'Not listening: call app.listen(3000)'; $('status').className = 't-status t-5'; return; }
+      if (r.hang) { $('status').textContent = 'No reply after 3 s'; $('status').className = 't-status t-5'; $('response').textContent = 'A middleware did not call next(), or the route never sends a response.'; return; }
+      $('status').textContent = r.status + ' ' + (ST[r.status] || '');
+      $('status').className = 't-status t-' + String(r.status).charAt(0);
+      $('t-type').textContent = (r.headers['content-type'] || '').split(';')[0];
+      var sc = [].concat(r.headers['set-cookie'] || []);
+      $('t-cookie-set').textContent = sc.length ? 'Set-Cookie: ' + sc.map(function (c) { return c.replace(/=([^;]{8})[^;]*/, '=$1…'); }).join(' | ') : '';
+      var b = r.body;
+      try { b = JSON.stringify(JSON.parse(b), null, 2); } catch (e) {}
+      $('response').textContent = b;
+      showJar();
+    });
+  }
+  $('t-form').addEventListener('submit', function (e) { e.preventDefault(); go($('method').value, $('path').value.trim() || '/', $('body').hidden ? '' : $('body').value.trim()); });
+  $('method').addEventListener('change', sync);
+  $('clear-cookies').addEventListener('click', function () { jar = {}; showJar(); });
+  (cfg.requests || []).forEach(function (q) {
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = q.method + ' ' + q.path;
+    b.addEventListener('click', function () {
+      $('method').value = q.method; $('path').value = q.path; $('body').value = q.body ? JSON.stringify(q.body) : ''; sync();
+      go(q.method, q.path, q.body || '');
+    });
+    $('t-quick').appendChild(b);
+  });
+  sync();
+
+  // ---------- boot: load SQLite, then run server.js ----------
+  window.__labReady = (window.initSqlJs ? initSqlJs({locateFile: function (f) { return cfg.sqljs + f; }}) : Promise.reject(new Error('no sql.js')))
+    .then(function (S) { SQL = S; }, function () {})
+    .then(function () {
+      var s = document.createElement('script');
+      // Same first line as server.js, so error line numbers match the editor.
+      s.textContent = '(function (require, process, module, exports, __dirname) {' + cfg.src + '\n})(__labRequire, __labProcess, {exports: {}}, {}, "/app");\n//# sourceURL=server.js';
+      document.body.appendChild(s);
+      return new Promise(function (r) { setTimeout(r, 30); });
+    });
+}
+const SERVER_CSS = 'body{font:14px/1.45 system-ui,sans-serif;margin:0;padding:12px;background:#fafafa;color:#18181b}' +
+  '#tester{display:grid;gap:8px;max-width:640px}.t-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}' +
+  '.t-on{color:#15803d;font-size:12px}.t-on:before{content:"● "}.t-off{color:#b45309;font-size:12px}.t-off:before{content:"○ "}' +
+  '.t-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}#path{flex:1;min-width:120px}' +
+  'select,input,textarea,button{font:13px ui-monospace,Menlo,monospace;padding:7px 9px;border:1px solid #d4d4d8;border-radius:6px;background:#fff;color:inherit}' +
+  'textarea{width:100%;box-sizing:border-box;resize:vertical}button{cursor:pointer;font-family:system-ui,sans-serif}#send{background:#18181b;color:#fff;border-color:#18181b}' +
+  '.t-quick{display:flex;flex-wrap:wrap;gap:6px}.t-quick button{font:12px ui-monospace,Menlo,monospace;padding:4px 8px;background:#f4f4f5}' +
+  '.t-res{border:1px solid #e4e4e7;border-radius:8px;background:#fff;padding:10px;display:grid;gap:6px}' +
+  '.t-status{font-weight:700;padding:2px 8px;border-radius:99px;background:#f4f4f5;font-size:12px}.t-2{background:#dcfce7;color:#166534}' +
+  '.t-3{background:#e0f2fe;color:#075985}.t-4{background:#fef3c7;color:#92400e}.t-5{background:#fee2e2;color:#991b1b}' +
+  '#t-type,#t-cookie-set,#t-jar{font:12px ui-monospace,Menlo,monospace;color:#52525b}#response{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.5 ui-monospace,Menlo,monospace;max-height:260px;overflow:auto}' +
+  '.t-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.t-foot button{font-size:12px;padding:4px 8px}' +
+  '.t-env summary{cursor:pointer;font-size:12px;color:#52525b}.t-env pre{margin:6px 0 0;font:12px ui-monospace,Menlo,monospace}';
+function serverPage(lab, files, n, withChecks) {
+  const cfg = {src: files.js || '', env: lab.env || {}, requests: lab.requests || [], sqljs: SQLJS, statusText: STATUS_TEXT};
+  return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+    CSP + hookScript(n) + '<title>server.js</title><style>' + SERVER_CSS + '</style><script crossorigin src="' + SQLJS + 'sql-wasm.js"><\/script></head>' +
+    '<body><main id="tester"></main><script>(' + labServer.toString() + ')(' + safeJson(cfg) + ');<\/script>' +
+    (withChecks ? checkerScript(lab, n) : '') + '</body></html>';
 }
 const sandboxFrame = (cls, title) => h('iframe', {class: cls, sandbox: 'allow-scripts allow-modals', title});
 
@@ -675,6 +1024,68 @@ const DIAGRAMS = {
       done.textContent = 'Booked: ' + st.s + ' for ' + st.n;
     },
   },
+  'middleware-chain': {
+    title: 'A request passes through the middleware chain',
+    build() {
+      const box = (k, name, note) => h('div', {class: 'dg-mw-b', 'data-k': k}, name, h('small', {}, note));
+      const arrow = () => h('span', {class: 'dg-mw-arrow', 'aria-hidden': 'true'}, '→');
+      return h('div', {class: 'dg-mw'},
+        h('div', {class: 'dg-mw-row'}, box('req', 'Request', 'GET /dashboard'), arrow(), box('log', 'logger', 'app.use'), arrow(),
+          box('json', 'express.json()', 'app.use'), arrow(), box('sess', 'session()', 'app.use'), arrow(),
+          box('auth', 'requireLogin', 'route middleware'), arrow(), box('route', 'route handler', "app.get('/dashboard')"), arrow(),
+          h('div', {class: 'dg-mw-b dg-mw-res', 'data-k': 'res'}, 'Response', h('small', {class: 'dg-mw-code-res'}, '…'))),
+        h('pre', {class: 'dg-mw-code'}));
+    },
+    steps: [
+      {text: 'A request arrives. Express passes it through each middleware **in the order you wrote** `app.use(...)`.', on: ['req'], res: '…', code: 'GET /dashboard\nCookie: connect.sid=k3x9…'},
+      {text: 'Each middleware gets `req`, `res` and `next`. The logger prints a line, then calls `next()` to pass the request on.', on: ['log'], res: '…', code: "app.use((req, res, next) => {\n  console.log(req.method, req.url);\n  next();\n});"},
+      {text: '`express.json()` reads a JSON body into `req.body`. Without it, `req.body` is `undefined` in your routes.', on: ['json'], res: '…', code: '// POST /login  {"username": "nurse", …}\nreq.body.username  // "nurse"'},
+      {text: '`session()` reads the cookie\'s random ID and loads that visitor\'s data from the **server**: `req.session`.', on: ['sess'], res: '…', code: "req.session.user\n// { name: 'Nurse Joy', role: 'staff' }"},
+      {text: '`requireLogin` is the gate. A user is in the session, so it calls `next()`.', on: ['auth'], res: '…', code: "if (!req.session.user) {\n  return res.status(401).json({error: 'Please log in first'});\n}\nnext();"},
+      {text: 'The route handler sends the response. Sending a reply **ends** the chain.', on: ['route', 'res'], res: '200 OK', code: "res.json({user: req.session.user.name});"},
+      {text: 'No session user? `requireLogin` replies **401** and does not call `next()`, so the route never runs. A middleware that neither replies nor calls `next()` leaves the request **hanging**.', on: ['auth', 'res'], stop: true, res: '401', code: "{ \"error\": \"Please log in first\" }"},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-mw-b').forEach(b => {
+        b.classList.toggle('on', st.on.includes(b.dataset.k));
+        b.classList.toggle('stop', Boolean(st.stop) && (b.dataset.k === 'auth' || b.dataset.k === 'res'));
+        b.classList.toggle('skip', Boolean(st.stop) && b.dataset.k === 'route');
+      });
+      stage.querySelector('.dg-mw-code-res').textContent = st.res;
+      stage.querySelector('.dg-mw-code').textContent = st.code;
+    },
+  },
+  'crud-sql': {
+    title: 'HTTP methods become SQL statements',
+    build() {
+      const rows = [[1, 'Ana Reyes', 'San Isidro', '0917 555 0101'], [2, 'Ben Cruz', 'Poblacion', '0918 555 0102'], [3, 'Carla Santos', 'San Isidro', '0919 555 0103'], [4, 'Dina Lopez', 'Mabini', '0920 555 0104']];
+      return h('div', {class: 'dg-crud'},
+        h('div', {class: 'dg-crud-q'}, h('code', {class: 'dg-crud-http'}), h('span', {'aria-hidden': 'true'}, '↓'), h('code', {class: 'dg-crud-sql'}), h('b', {class: 'dg-crud-st'})),
+        h('table', {class: 'dg-crud-t'}, h('thead', {}, h('tr', {}, ['id', 'name', 'barangay', 'phone'].map(c => h('th', {}, c)))),
+          h('tbody', {}, rows.map(r => h('tr', {'data-r': r[0]}, r.map((c, j) => h('td', j === 3 ? {class: 'ph'} : {}, String(c))))))));
+    },
+    steps: [
+      {text: '**Read** many: `GET /patients` becomes a `SELECT`. `all()` returns every row as an array of objects.', http: 'GET /patients', sql: 'SELECT * FROM patients', st: '200 OK', on: [1, 2, 3], show: [1, 2, 3]},
+      {text: '**Read** one: the `:id` from the URL fills the `?` placeholder. `get()` returns one row, or `undefined` → reply **404**.', http: 'GET /patients/2', sql: 'SELECT * FROM patients WHERE id = ?   [2]', st: '200 OK', on: [2], show: [1, 2, 3]},
+      {text: '**Create**: `POST` with a JSON body becomes an `INSERT`. The database picks the new `id`; reply **201 Created**.', http: 'POST /patients  {"name": "Dina Lopez", …}', sql: 'INSERT INTO patients (name, barangay, phone)\nVALUES (?, ?, ?)', st: '201 Created', on: [4], show: [1, 2, 3, 4]},
+      {text: '**Update**: `PUT` becomes an `UPDATE … WHERE id = ?`. Always include the `WHERE`, or every row changes.', http: 'PUT /patients/1  {"phone": "0917 555 9999"}', sql: 'UPDATE patients SET phone = ? WHERE id = ?', st: '200 OK', on: [1], show: [1, 2, 3, 4], ph: true},
+      {text: '**Delete**: `DELETE` becomes `DELETE … WHERE id = ?`. If `changes` is 0, nothing had that id: reply **404**.', http: 'DELETE /patients/3', sql: 'DELETE FROM patients WHERE id = ?   [3]', st: '200 OK', on: [3], gone: 3, show: [1, 2, 3, 4], ph: true},
+      {text: 'An attacker sends `1 OR 1=1` as the id. With `?`, it is only **data**: no patient has that id, so **404**. Built with `+` or `${}`, it would become SQL and match every row. That is **SQL injection**.', http: 'GET /patients/1 OR 1=1', sql: "SELECT * FROM patients WHERE id = ?   ['1 OR 1=1']", st: '404 Not Found', on: [], show: [1, 2, 4], ph: true},
+    ],
+    apply(stage, st) {
+      stage.querySelector('.dg-crud-http').textContent = st.http;
+      stage.querySelector('.dg-crud-sql').textContent = st.sql;
+      const b = stage.querySelector('.dg-crud-st');
+      b.textContent = st.st; b.className = 'dg-crud-st s' + st.st[0];
+      stage.querySelectorAll('tr[data-r]').forEach(tr => {
+        const r = Number(tr.dataset.r);
+        tr.style.display = st.show.includes(r) || st.gone === r ? '' : 'none';
+        tr.classList.toggle('on', st.on.includes(r));
+        tr.classList.toggle('gone', st.gone === r);
+        if (r === 1) tr.querySelector('.ph').textContent = st.ph ? '0917 555 9999' : '0917 555 0101';
+      });
+    },
+  },
   'status-classes': {
     title: 'Status code classes in the clinic API',
     build() {
@@ -794,13 +1205,14 @@ function lessonPanel(lab, video) {
       s.visual ? diagram(s.visual) : null, s.code ? h('pre', {}, s.code) : null)));
 }
 const FILE_NAMES = {html: 'index.html', css: 'style.css', js: 'script.js'};
+const fileName = (lab, f) => lab.server && f === 'js' ? 'server.js' : FILE_NAMES[f];
 function workspace(lab, files, opts) {
   let current = (lab.files || ['html'])[0];
   const area = h('textarea', {class: 'code', spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'Code editor',
     readonly: !opts.editable, value: files[current] || ''});
   const bar = h('div', {class: 'bar', role: 'tablist'});
   const drawBar = () => bar.replaceChildren(...(lab.files || ['html']).map(f => h('button', {type: 'button', role: 'tab',
-    'aria-selected': String(f === current), onclick: () => { current = f; area.value = files[f] || ''; area.scrollTop = 0; lines(); paint(); drawBar(); }}, FILE_NAMES[f])));
+    'aria-selected': String(f === current), onclick: () => { current = f; area.value = files[f] || ''; area.scrollTop = 0; lines(); paint(); drawBar(); }}, fileName(lab, f))));
   drawBar();
   const gutter = h('div', {class: 'gutter', 'aria-hidden': 'true'});
   const lines = () => {
@@ -1233,7 +1645,7 @@ async function studentLab(labId, teacherPreview, startStep) {
   const learn = h('div', {class: 'learn'}, h('nav', {class: 'toc-side', 'aria-label': 'Lesson sections'}, h('strong', {}, 'On this page'), toc, startBtn()),
     h('article', {class: 'reading'}, article, h('div', {class: 'reading-end'}, h('p', {class: 'muted'}, 'Ready? Your answers save automatically while you work.'), startBtn())));
 
-  const reflect = lab.reflection ? h('label', {}, 'Reflection: ' + lab.reflection,
+  const reflect = lab.reflection ? h('label', {}, ...rich('Reflection: ' + lab.reflection).flat(9),
     h('textarea', {rows: 3, maxlength: 2000, readonly: !editable || preview, value: reflection,
       oninput: e => { reflection = e.target.value; changed(); }})) : null;
   let drawer = null;
@@ -1256,6 +1668,7 @@ async function studentLab(labId, teacherPreview, startStep) {
         h('div', {class: 'row spread', style: 'margin-top:10px'}, status,
           h('div', {class: 'row'},
             isForm ? null : h('button', {type: 'button', class: 'ghost', onclick: () => {
+              if (lab.server) return download('server.js', files.js, 'text/javascript');
               download('index.html', files.html, 'text/html');
               if ((lab.files || []).includes('css')) download('style.css', files.css, 'text/css');
               if ((lab.files || []).includes('js')) download('script.js', files.js, 'text/javascript');
