@@ -1393,7 +1393,32 @@ function diagram(name, big) {
   const stage = d.build();
   const cap = h('p', {class: 'dg-cap', 'aria-live': 'polite'});
   const count = h('span', {class: 'dg-count'});
-  let i = 0, timer = null, visible = false, userPaused = false, started = false;
+  let i = 0, timer = null, sweep = null, visible = false, userPaused = false, started = false;
+  // Karaoke reading: while a diagram plays, the step text lights up word by word at a beginner's reading pace,
+  // and each step stays on screen long enough to finish reading it.
+  const WORD_MS = 320;
+  const wordsIn = n => (String(d.steps[n].text).match(/\S+/g) || []).length;
+  const dur = n => Math.max(3400, wordsIn(n) * WORD_MS + 1500);
+  const karaoke = () => {
+    clearInterval(sweep); cap.classList.remove('karaoke');
+    if (!timer || reduceMotion()) return;
+    const words = [];
+    const walk = document.createTreeWalker(cap, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walk.nextNode()) nodes.push(walk.currentNode);
+    nodes.forEach(t => {
+      const frag = document.createDocumentFragment();
+      t.textContent.split(/(\s+)/).forEach(w => {
+        if (!w) return;
+        if (/^\s+$/.test(w)) { frag.append(w); return; }
+        const sp = h('span', {class: 'kw'}, w); words.push(sp); frag.append(sp);
+      });
+      t.replaceWith(frag);
+    });
+    cap.classList.add('karaoke');
+    let k = 0;
+    sweep = setInterval(() => { if (k >= words.length) { clearInterval(sweep); return; } words[k++].classList.add('lit'); }, WORD_MS);
+  };
   const prev = h('button', {type: 'button', class: 'ghost sm', 'aria-label': 'Previous step'}, '‹');
   const next = h('button', {type: 'button', class: 'ghost sm', 'aria-label': 'Next step'}, '›');
   const toggle = h('button', {type: 'button', class: 'ghost sm dg-play'});
@@ -1407,21 +1432,28 @@ function diagram(name, big) {
   const show = n => {
     i = Math.max(0, Math.min(d.steps.length - 1, n));
     d.apply(stage, d.steps[i]);
+    clearInterval(sweep); cap.classList.remove('karaoke');
     cap.replaceChildren(...rich(d.steps[i].text).flat(9));
     count.textContent = 'Step ' + (i + 1) + ' of ' + d.steps.length;
     prev.disabled = i === 0; next.disabled = last();
   };
-  const pause = () => { clearInterval(timer); timer = null; if (playingDiagram === ctl) playingDiagram = null; label(); };
+  const pause = () => {
+    clearTimeout(timer); timer = null; clearInterval(sweep); cap.classList.remove('karaoke');
+    if (playingDiagram === ctl) playingDiagram = null; label();
+  };
+  const tick = () => {
+    timer = setTimeout(() => {
+      if (!el.isConnected || last()) { pause(); return; }
+      show(i + 1); karaoke();
+      if (last()) timer = setTimeout(pause, dur(i)); else tick();
+    }, dur(i));
+  };
   const run = fromStart => {
     if (playingDiagram && playingDiagram !== ctl) playingDiagram.pause();
-    clearInterval(timer);
+    clearTimeout(timer);
     if (fromStart || last()) show(0);
     started = true; playingDiagram = ctl;
-    timer = setInterval(() => {
-      if (!el.isConnected) { pause(); return; }
-      if (last()) { pause(); return; }
-      show(i + 1); if (last()) setTimeout(pause, 2400);
-    }, 3200);
+    tick(); karaoke();
     label();
   };
   const ctl = {pause, big, playing: () => Boolean(timer), run: f => run(f), wants: () => !userPaused && !reduceMotion() && !(started && last())};
