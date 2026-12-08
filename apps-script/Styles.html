@@ -282,7 +282,7 @@ table.book td:first-child{white-space:nowrap}
 button.sm{height:28px;padding:0 10px;font-size:12px}
 .dg{margin:12px 0 16px;border:1px solid var(--border);border-radius:calc(var(--radius) + 2px);background:#fff;padding:12px;box-shadow:var(--shadow-sm)}
 .dg-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;font-size:13px}
-.dg-cap{min-height:3.2em;margin:10px 0 8px;font-size:13px;line-height:1.5}
+.dg-cap{min-height:3.2em;margin:10px 0 8px;padding:8px 12px;border-radius:8px;background:#f1f5f9;border-left:4px solid #475569;color:#0f172a;font-size:14px;font-weight:500;line-height:1.5}
 .dg-ctl{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.dg-play{min-width:92px}.dg.playing{border-color:var(--primary)}.dg-count{flex:1;text-align:center;font-size:12px;color:var(--muted-fg)}
 .dg.big{border:0;box-shadow:none;padding:0;margin:0}.dg.big .dg-cap{font-size:17px;min-height:2.6em}
 .dg.big .dg-node{font-size:14px;padding:16px 8px}.dg.big .dg-node .ico{width:36px;height:36px}
@@ -420,7 +420,10 @@ nav.crumbs+.pagehead{margin-top:6px}
 .lesson.read .dg{max-width:720px;margin-top:14px}
 .lesson.read .lesson-video{border:0;padding:0}.lesson.read .vid{border-radius:12px;overflow:hidden}
 .l-caption{margin:-4px 0 18px;max-width:720px;font-size:14px;line-height:1.55;color:var(--muted-fg);border-left:3px solid var(--border);padding-left:10px}
-.lesson.read .l-caption{margin-top:-6px}.lesson pre+.l-caption{margin-top:6px}
+.lesson.read .l-caption{margin-top:-6px}
+.l-notice{display:grid;gap:2px;max-width:720px;margin:-4px 0 18px;padding:10px 14px;border-radius:0 10px 10px 0;border-left:4px solid #eab308;background:#fefce8;color:#422006;font-size:15px;line-height:1.55}
+.l-notice strong{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:#a16207}
+.lesson .l-notice code{background:#fef9c3}.lesson pre+.l-caption{margin-top:6px}
 .l-points{padding-left:22px;margin:0 0 12px}.l-points li{margin-bottom:6px}
 .l-table{margin:6px 0 14px;max-width:760px}.l-table table{font-size:14px}.l-table td,.l-table th{vertical-align:top}
 .l-note{display:grid;gap:4px;margin:14px 0;padding:12px 14px;border-radius:10px;border:1px solid var(--border);background:var(--muted);font-size:15px;line-height:1.6;max-width:760px}

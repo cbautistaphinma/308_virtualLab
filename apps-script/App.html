@@ -1468,6 +1468,8 @@ function lessonPanel(lab, video) {
 const NOTE_LABEL = {industry: 'In the industry', tip: 'Tip', warn: 'Watch out', ph: 'Here in the Philippines', try: 'Try it'};
 function lessonBody(s) {
   const cap = t => t ? h('p', {class: 'l-caption'}, rich(t)) : null;
+  // A diagram's caption is its key takeaway, so it is highlighted: "What to notice" + the point.
+  const notice = t => t ? h('p', {class: 'l-notice'}, h('strong', {}, '💡 What to notice'), h('span', {}, rich(t.replace(/^What to notice:\s*/i, '').replace(/^./, c => c.toUpperCase())))) : null;
   return [
     s.p ? h('p', {}, rich(s.p)) : null,
     s.points ? h('ul', {class: 'l-points'}, s.points.map(p => h('li', {}, rich(p)))) : null,
@@ -1475,7 +1477,7 @@ function lessonBody(s) {
       h('thead', {}, h('tr', {}, s.table.head.map(c => h('th', {}, rich(c))))),
       h('tbody', {}, s.table.rows.map(r => h('tr', {}, r.map(c => h('td', {}, rich(c)))))))) : null,
     s.table ? cap(s.table.caption) : null,
-    s.visual ? [diagram(s.visual), cap(s.caption)] : null,
+    s.visual ? [diagram(s.visual), notice(s.caption)] : null,
     s.code ? [h('pre', {}, s.code), cap(s.codeCaption)] : null,
     s.after ? h('p', {}, rich(s.after)) : null,
     s.note ? h('aside', {class: 'l-note ' + (s.note.k || 'tip')}, h('strong', {}, NOTE_LABEL[s.note.k] || 'Note'), h('div', {}, rich(s.note.t))) : null,
