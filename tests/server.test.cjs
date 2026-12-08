@@ -301,3 +301,28 @@ test('a Lesson is ungraded: marking it read never enters the grade', () => {
   assert.equal(g.final, null);
   assert.deepEqual(app.cleanWork_(lesson, {}, true).answers, '');
 });
+
+test('lesson text has balanced backticks (rich() cannot show nested or double backticks)', () => {
+  const bad = [];
+  const chk = (id, t) => { if (typeof t === 'string' && (t.match(/`/g) || []).length % 2) bad.push(id + ': ' + t.slice(0, 60)); };
+  for (const l of app.LABS_.filter(x => x.type === 'reading')) {
+    for (const s of l.lesson) {
+      ['h', 'p', 'caption', 'codeCaption', 'after'].forEach(k => chk(l.id, s[k]));
+      (s.points || []).forEach(t => chk(l.id, t));
+      if (s.note) chk(l.id, s.note.t);
+      if (s.table) s.table.rows.flat().concat(s.table.head, [s.table.caption]).forEach(t => chk(l.id, t));
+    }
+    (l.terms || []).flat().concat(l.summary || []).forEach(t => chk(l.id, t));
+    (l.selfcheck || []).forEach(q => [q.q, q.why, ...q.choices].forEach(t => chk(l.id, t)));
+  }
+  assert.equal(bad.length, 0, bad.join('\n'));
+});
+
+test('a module Lesson opens by itself when any activity in its module is open', () => {
+  const rows = [['ITE 308', 'ite308-m3-practice2', true, '']];
+  const list = app.assignmentsFrom_(rows);
+  assert.ok(list.some(a => a.labId === 'ite308-m3-lesson' && a.open));
+  assert.ok(!list.some(a => a.labId === 'ite308-m4-lesson'));
+  const closed = app.assignmentsFrom_([['ITE 308', 'ite308-m3-practice2', true, ''], ['ITE 308', 'ite308-m3-lesson', false, '']]);
+  assert.ok(!closed.find(a => a.labId === 'ite308-m3-lesson').open, 'an explicit teacher setting wins');
+});

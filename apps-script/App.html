@@ -1220,6 +1220,72 @@ const DIAGRAMS = {
       });
     },
   },
+  'branch-pr': {
+    title: 'How teams change code: branch → pull request → merge',
+    build() {
+      const box = (k, name, note) => h('div', {class: 'dg-mw-b', 'data-k': k}, name, h('small', {}, note));
+      const arr = () => h('span', {class: 'dg-mw-arrow', 'aria-hidden': 'true'}, '→');
+      return h('div', {class: 'dg-fx'},
+        h('div', {class: 'dg-mw-row'}, box('main', 'main', 'always works'), arr(), box('branch', 'feature branch', 'one change'), arr(),
+          box('commit', 'commits', 'small steps'), arr(), box('pr', 'pull request', 'review + checks'), arr(), box('merge', 'merge', 'into main')),
+        h('pre', {class: 'dg-mw-code'}));
+    },
+    steps: [
+      {text: '`main` is the version that works and gets deployed. Nobody experiments on it directly.', on: ['main'], code: 'git switch main\ngit pull            # start from the latest main'},
+      {text: 'For each change, make a **branch**: your own copy of the project to work on safely.', on: ['main', 'branch'], code: 'git switch -c feature/contact-form'},
+      {text: 'Commit in small steps with clear messages. `main` is untouched while you work.', on: ['branch', 'commit'], code: 'git add index.html\ngit commit -m "Add contact form"'},
+      {text: 'Push the branch and open a **pull request** (PR) on GitHub: "please review and merge my change".', on: ['commit', 'pr'], code: 'git push -u origin feature/contact-form\n# GitHub → Compare & pull request'},
+      {text: 'Teammates **review** the code and automated **checks** (tests, linters) run. Fix what they find and push again; the PR updates.', on: ['pr'], code: '✔ build passed   ✔ tests passed\n💬 "Please add a label to the email field"'},
+      {text: 'When it is approved, **merge** it. `main` now has the change, and you delete the branch.', on: ['merge', 'main'], code: 'Merge pull request #12 from feature/contact-form\ngit switch main && git pull'},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-mw-b').forEach(b => b.classList.toggle('on', st.on.includes(b.dataset.k)));
+      stage.querySelector('.dg-mw-code').textContent = st.code;
+    },
+  },
+  'box-model': {
+    title: 'The CSS box model',
+    build() {
+      return h('div', {class: 'dg-bm'},
+        h('div', {class: 'dg-bm-m', 'data-k': 'm'}, h('small', {}, 'margin'),
+          h('div', {class: 'dg-bm-b', 'data-k': 'b'}, h('small', {}, 'border'),
+            h('div', {class: 'dg-bm-p', 'data-k': 'p'}, h('small', {}, 'padding'),
+              h('div', {class: 'dg-bm-c', 'data-k': 'c'}, 'content: Book a visit')))),
+        h('pre', {class: 'dg-mw-code'}));
+    },
+    steps: [
+      {text: 'Every element is a **box**. In the middle is the **content**: its text or image. `width` sets the content\'s width.', on: ['c'], code: '.card {\n  width: 200px;\n}'},
+      {text: '**Padding** is the space between the content and the border. The background colour fills it.', on: ['p'], code: '.card {\n  padding: 16px;\n}'},
+      {text: 'The **border** wraps the padding.', on: ['b'], code: '.card {\n  border: 2px solid #0f766e;\n}'},
+      {text: '**Margin** is the space outside the border. It is transparent and pushes other boxes away.', on: ['m'], code: '.card {\n  margin: 24px;\n}'},
+      {text: 'By default `width` counts only the content, so this card is 200 + 32 + 4 = **236px** wide. With `box-sizing: border-box` it is exactly **200px**. Every modern CSS reset uses it.', on: ['c', 'p', 'b'], code: '*, *::before, *::after {\n  box-sizing: border-box;\n}'},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('[data-k]').forEach(b => b.classList.toggle('on', st.on.includes(b.dataset.k)));
+      stage.querySelector('.dg-mw-code').textContent = st.code;
+    },
+  },
+  'session-flow': {
+    title: 'How a login session works',
+    build() {
+      const box = (k, name, note) => h('div', {class: 'dg-mw-b', 'data-k': k}, name, h('small', {}, note));
+      return h('div', {class: 'dg-fx'},
+        h('div', {class: 'dg-mw-row'}, box('browser', 'Browser', 'keeps only the cookie'), h('span', {class: 'dg-mw-arrow', 'aria-hidden': 'true'}, '⇄'),
+          box('server', 'Express server', 'checks every request'), h('span', {class: 'dg-mw-arrow', 'aria-hidden': 'true'}, '⇄'), box('store', 'Session store', 'id → user')),
+        h('pre', {class: 'dg-mw-code'}));
+    },
+    steps: [
+      {text: 'The nurse logs in. The browser sends the username and password **once**, over HTTPS.', on: ['browser', 'server'], code: 'POST /login\n{"username": "nurse", "password": "••••••••"}'},
+      {text: 'The server checks the password, then saves the user in the **session store** under a long random ID.', on: ['server', 'store'], code: "store['k3x9…'] = {name: 'Nurse Joy', role: 'staff'}"},
+      {text: 'The reply sets a cookie holding **only that random ID**, with safety flags: no page script can read it, it goes only over HTTPS, and other sites cannot send it.', on: ['server', 'browser'], code: 'Set-Cookie: connect.sid=k3x9…; HttpOnly; Secure; SameSite=Lax'},
+      {text: 'On every later request the browser sends the cookie by itself. The server looks up the ID and knows who it is.', on: ['browser', 'server', 'store'], code: 'GET /dashboard\nCookie: connect.sid=k3x9…\n\n← 200 OK {"user": "Nurse Joy"}'},
+      {text: 'Logging out **deletes the session** on the server. The old cookie now points to nothing, so the next request gets **401**.', on: ['store', 'server'], code: "req.session.destroy()\n\nGET /dashboard  Cookie: connect.sid=k3x9…\n← 401 {\"error\": \"Please log in first\"}"},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-mw-b').forEach(b => b.classList.toggle('on', st.on.includes(b.dataset.k)));
+      stage.querySelector('.dg-mw-code').textContent = st.code;
+    },
+  },
   'three-tier': {
     title: 'Where each part of a web system lives',
     build() {
@@ -1505,12 +1571,12 @@ function lessonBody(s) {
   return [
     s.p ? h('p', {}, rich(s.p)) : null,
     s.points ? h('ul', {class: 'l-points'}, s.points.map(p => h('li', {}, rich(p)))) : null,
+    s.visual ? [diagram(s.visual), notice(s.caption)] : null,
+    s.code ? [h('pre', {}, s.code), cap(s.codeCaption)] : null,
     s.table ? h('div', {class: 'tablewrap l-table'}, h('table', {},
       h('thead', {}, h('tr', {}, s.table.head.map(c => h('th', {}, rich(c))))),
       h('tbody', {}, s.table.rows.map(r => h('tr', {}, r.map(c => h('td', {}, rich(c)))))))) : null,
     s.table ? cap(s.table.caption) : null,
-    s.visual ? [diagram(s.visual), notice(s.caption)] : null,
-    s.code ? [h('pre', {}, s.code), cap(s.codeCaption)] : null,
     s.after ? h('p', {}, rich(s.after)) : null,
     s.note ? h('aside', {class: 'l-note ' + (s.note.k || 'tip')}, h('strong', {}, NOTE_LABEL[s.note.k] || 'Note'), h('div', {}, rich(s.note.t))) : null,
   ];
@@ -2120,7 +2186,12 @@ function lessonArticle(lab, video) {
     }), {rootMargin: '-20% 0px -70% 0px'});
     parts.forEach(([, el]) => io.observe(el));
   }
-  return [h('div', {class: 'toc-links'}, links), h('div', {class: 'lesson read'}, parts.map(([, el]) => el))];
+  // Practices point back to their module's Lesson, where the concepts are taught in full.
+  const ml = lab.type !== 'reading' && (boot.labs || []).find(l => l.subject === lab.subject && l.module === lab.module && l.component === 'lesson');
+  const banner = ml ? h('aside', {class: 'l-note tip lesson-link'}, h('strong', {}, 'New to this topic?'),
+    h('div', {}, 'Read the ', h('button', {type: 'button', class: 'linkish', onclick: () => go(() => studentLab(ml.id, boot.user.role === 'teacher'))}, ml.subtitle),
+      ' first. This page is the short guide for this practice.')) : null;
+  return [h('div', {class: 'toc-links'}, links), h('div', {class: 'lesson read'}, banner, parts.map(([, el]) => el))];
 }
 
 // ================= teacher =================

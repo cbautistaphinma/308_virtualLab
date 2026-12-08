@@ -260,8 +260,19 @@ function courseOutline_(subject) {
 }
 
 function assignmentsFrom_(rows) {
-  return rows.map(r => ({subject: String(r[0]).trim(), labId: String(r[1]).trim(),
+  const list = rows.map(r => ({subject: String(r[0]).trim(), labId: String(r[1]).trim(),
     open: r[2] === true || norm_(r[2]) === 'true' || norm_(r[2]) === 'yes', due: dateKey_(r[3])}));
+  return withLessons_(list);
+}
+
+/** A module's Lesson is open whenever any activity in that module is open, unless the teacher set it explicitly. */
+function withLessons_(list) {
+  LABS_.filter(l => l.component === 'lesson' && !list.some(a => a.labId === l.id)).forEach(l => {
+    const open = LABS_.some(o => o.subject === l.subject && o.module === l.module && o.id !== l.id &&
+      list.some(a => a.labId === o.id && a.open));
+    if (open) list.push({subject: l.subject, labId: l.id, open: true, due: '', auto: true});
+  });
+  return list;
 }
 
 function assignment_(labId) {
