@@ -129,9 +129,10 @@ test('lab catalog is well formed', () => {
     for (const task of lab.tasks) {
       assert.ok(task.checks.length > 0, lab.id + ': task without checks');
       const walk = c => {
-        assert.ok(['source', 'count', 'text', 'style', 'console', 'click', 'input', 'request'].includes(c.type), 'unknown check ' + c.type);
+        assert.ok(['source', 'count', 'text', 'style', 'console', 'click', 'input', 'request', 'api'].includes(c.type), 'unknown check ' + c.type);
         if (c.match != null) new RegExp(c.match, 'i');
         if (c.type === 'request') { assert.ok(lab.server && /^\//.test(c.path), lab.id + ': request checks need a server lab and a /path'); return; }
+        if (c.type === 'api') { assert.ok(lab.api && lab.react, lab.id + ': api checks need a React lab with lab.api'); if (c.then) walk(c.then); return; }
         if (c.type !== 'source' && c.type !== 'console') assert.ok(c.sel, 'selector required');
         if (c.type === 'click' || (c.type === 'input' && c.then)) walk(c.then.type ? c.then : Object.assign({type: 'text'}, c.then));
       };
@@ -268,4 +269,20 @@ test('every code task has a written hint for students who are stuck', () => {
 test('lesson text never puts ** right next to a `code` span (rich() would leak bold into the rest of the line)', () => {
   const bad = app.LABS_.filter(l => /\*\*`|`\*\*/.test(JSON.stringify(l))).map(l => l.id);
   assert.equal(bad.length, 0, bad.join(', '));
+});
+
+test('the generated checker and runtimes are valid JavaScript', () => {
+  const s = require('fs').readFileSync(require('path').join(__dirname, '../apps-script/App.html'), 'utf8');
+  const i = s.indexOf('function checkerScript'), j = s.indexOf('/** Source checks');
+  const ctx = {safeJson: v => JSON.stringify(v)};
+  const cs = new Function('safeJson', s.slice(i, j) + ';return checkerScript')(ctx.safeJson);
+  for (const lab of [{react: true}, {server: true}, {}]) {
+    const js = cs(Object.assign({tasks: [{checks: []}]}, lab), 'n').replace(/^<script>/, '').replace(/<\/script>$/, '');
+    new Function(js);
+  }
+  for (const name of ['labServer', 'labApi']) {
+    const a = s.indexOf('function ' + name + '(');
+    assert.ok(a > 0, name + ' missing');
+    new Function('return ' + s.slice(a, s.indexOf('\n}\n', a) + 2));
+  }
 });

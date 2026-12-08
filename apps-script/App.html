@@ -171,6 +171,10 @@ function checkerScript(lab, n) {
     'function setVal(f,v){var P=f.tagName==="TEXTAREA"?HTMLTextAreaElement:f.tagName==="SELECT"?HTMLSelectElement:HTMLInputElement;var d=Object.getOwnPropertyDescriptor(P.prototype,"value");if(d&&d.set)d.set.call(f,v);else f.value=v}' +
     // React re-renders after the event returns, so actions wait a moment before their `then` check.
     'function tick(){return new Promise(function(r){setTimeout(r,' + (lab.react ? 80 : 0) + ')})}' +
+    'function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}' +
+    // `within`: keep re-checking (every 50 ms) until it passes or the time is up; for answers that arrive from an API.
+    'var TO={};' +   // a wait that already timed out is not waited for again (keeps a starter's check short)
+    'async function until(c,ms){var t0=Date.now();for(;;){var v=await chk(c);if(v||Date.now()-t0>=ms)return v;await sleep(50)}}' +
     // Y = why the last check failed, in plain words for the student (never the answer).
     'var Y="";function no(m){Y=m;return false}function q(s){return "`"+s+"`"}function cut(t){t=String(t).replace(/\\s+/g," ").trim();return t.length>60?t.slice(0,57)+"…":t}' +
     'function cnt(c,n){var a=c.min==null?1:c.min,b=c.max==null?1e9:c.max;if(n>=a&&n<=b)return true;' +
@@ -181,9 +185,13 @@ function checkerScript(lab, n) {
     'if(c.type==="style"){var E=els(c.sel);if(!E.length)return no("No element matches "+q(c.sel)+" yet.");if(E.some(function(e){return re(c.match).test(getComputedStyle(e)[c.prop])}))return true;' +
     'return no(q(c.sel)+" has "+c.prop.replace(/[A-Z]/g,function(m){return "-"+m.toLowerCase()})+": "+cut(getComputedStyle(E[0])[c.prop])+", not what the task asks for.")}' +
     'if(c.type==="request"){if(!window.__labCheck)return no("The server did not start. Open the Console below to look for an error.");var o=await window.__labCheck(c);return o.ok||no(o.why)}' +
-    'if(c.type==="console")return (window.__labLogs||[]).some(function(t){return re(c.match).test(t)})||no("The Console does not show the expected message yet.");' +
+    'if(c.type==="console"){var L=(window.__labLogs||[]).filter(function(t){return re(c.match).test(t)});if(c.none)return !L.length||no("The Console shows something this task rules out: \\""+cut(L[0])+"\\".");' +
+    'return L.length>=(c.min||1)||no(c.min>1?"The Console shows "+L.length+" of the "+c.min+" expected messages.":"The Console does not show the expected message yet.")}' +
+    // `api`: set the lab's mock API (delay, failures, fresh data), optionally restart the React app, then wait for `then`.
+    'if(c.type==="api"){if(!window.__labApi)return no("The clinic API did not start. Reload the preview.");window.__labApi(c.set||{});if(c.remount){if(!window.__labRemount())return no("Your app is not on the page: keep the last line, ReactDOM.createRoot(...).render(<App />).")}' +
+    'if(!c.then){await sleep(c.within||0);return true}var k=JSON.stringify(c.then);if(TO[k])return await chk(c.then);var v=await until(c.then,c.within||1500);if(!v)TO[k]=1;return v}' +
     'if(c.type==="click"){var b=els(c.sel)[0];if(!b)return no("No element matches "+q(c.sel)+", so there is nothing to click.");b.click();await tick();' +
-    'var t=c.then.type?c.then:{type:"text",sel:c.then.sel,match:c.then.match};return await chk(t)||no("After clicking "+q(c.sel)+": "+Y)}' +
+    'var t=c.then.type?c.then:{type:"text",sel:c.then.sel,match:c.then.match};return await (c.within?until(t,c.within):chk(t))||no("After clicking "+q(c.sel)+": "+Y)}' +
     'if(c.type==="input"){var f=els(c.sel)[0];if(!f)return no("No element matches "+q(c.sel)+", so there is nowhere to type.");setVal(f,c.value);f.dispatchEvent(new Event("input",{bubbles:true}));f.dispatchEvent(new Event("change",{bubbles:true}));await tick();' +
     'return c.then?(await chk(c.then)||no((c.value.trim()?"After typing \\""+c.value+"\\"":"After clearing or typing only spaces")+" in "+q(c.sel)+": "+Y)):true}' +
     'return null}' +
@@ -215,7 +223,8 @@ function compose(lab, files, n, withChecks) {
     });
     if (deferred) html = /<\/body>/i.test(html) ? html.replace(/<\/body>/i, () => deferred + '</body>') : html + deferred;
   }
-  const head = CSP + hookScript(n) + (lab.react ? REACT_CDN.map(u => '<script crossorigin src="' + u + '"><\/script>').join('') : '');
+  const head = CSP + hookScript(n) + (lab.react ? REACT_CDN.map(u => '<script crossorigin src="' + u + '"><\/script>').join('') : '') +
+    (lab.api ? '<script>(' + labApi.toString() + ')(' + safeJson({data: lab.api, statusText: STATUS_TEXT}) + ');<\/script>' : '');
   const doctype = html.match(/^\s*<!doctype[^>]*>/i);
   const body = doctype ? html.slice(doctype[0].length) : html;
   return (doctype ? doctype[0] : '') + head + body + (withChecks ? checkerScript(lab, n) : '');
@@ -248,7 +257,8 @@ function runChecks(frame, lab, files) {
       }));
       ok({results, why, score: Math.round(results.filter(Boolean).length / lab.tasks.length * 100)});
     };
-    const timer = setTimeout(() => done(null), lab.react || lab.server ? 20000 : 6000); // React labs load React + Babel first; server labs load SQLite
+    // React labs load React + Babel first; server labs load SQLite; API labs wait for slow or failing replies on purpose
+    const timer = setTimeout(() => done(null), lab.api ? 45000 : lab.react || lab.server ? 20000 : 6000);
     frame._cancel = () => { clearTimeout(timer); frame._cancel = null; ok(null); };
     bus.set(n, {win: frame.contentWindow, fn: d => { if (d.checks) done(d); }});
     frame.srcdoc = compose(lab, files, n, true);
@@ -472,7 +482,59 @@ function labServer(cfg) {
     };
   };
 
+  // ---------- a simulated AI API (Module 7): answers at process.env.AI_API_URL, free and always the same ----------
+  var ai = {fail: 0, calls: 0};
+  function aiText(prompt) {
+    var notes = String(prompt).split(/notes:\s*/i).pop();
+    var parts = notes.split(/(?<=[.!?])\s+/).map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 3);
+    return parts.map(function (x) { var w = x.split(/\s+/); return '• ' + (w.length > 14 ? w.slice(0, 14).join(' ') + '…' : x); }).join('\n');
+  }
+  window.__labFetch = function (url, init) {
+    init = init || {};
+    var u = String(url && url.url || url);
+    if (!cfg.env.AI_API_URL || u !== cfg.env.AI_API_URL) {
+      return Promise.reject(new TypeError('fetch failed: this lab can only reach the simulated AI API at process.env.AI_API_URL'));
+    }
+    ai.calls++;
+    var hd = new Headers(init.headers || {}), body = null, out;
+    try { body = JSON.parse(init.body); } catch (e) {}
+    if (String(init.method || 'GET').toUpperCase() !== 'POST') out = [405, {error: {message: 'Use method: \'POST\''}}];
+    else if (hd.get('authorization') !== 'Bearer ' + cfg.env.AI_API_KEY) out = [401, {error: {message: 'Invalid API key. Send the header Authorization: Bearer <your key>.'}}];
+    else if (!body || typeof body.prompt !== 'string' || !body.prompt.trim()) out = [400, {error: {message: 'The JSON body needs a "prompt" string.'}}];
+    else if (ai.fail > 0) { ai.fail--; out = [429, {error: {message: 'Rate limit reached. Try again in 20 seconds.'}}]; }
+    else out = [200, {model: body.model || 'lab-mini', text: aiText(body.prompt)}];
+    return new Promise(function (ok) {
+      setTimeout(function () {
+        console.info('[AI API] POST ' + u.replace(/^https?:\/\//, '') + ' → ' + out[0] + ' ' + (ST[out[0]] || (out[0] === 429 ? 'Too Many Requests' : '')));
+        ok(new Response(JSON.stringify(out[1]), {status: out[0], headers: {'Content-Type': 'application/json'}}));
+      }, 150);
+    });
+  };
+
+  // ---------- node:test + node:assert (tests run when the server starts) ----------
+  var queue = Promise.resolve();
+  function test(name, fn) {
+    queue = queue.then(function () { return fn(); }).then(function () { console.log('✔ ' + name); }, function (e) {
+      console.error('✖ ' + name + ': ' + (e && e.message || e));
+    });
+    return queue;
+  }
+  function show(v) { try { return JSON.stringify(v); } catch (e) { return String(v); } }
+  function fail(msg, m) { var e = new Error(m || msg); e.name = 'AssertionError'; throw e; }
+  function assert(v, m) { if (!v) fail('Expected a truthy value, got ' + show(v), m); }
+  assert.ok = assert;
+  assert.equal = function (a, b, m) { if (a != b) fail('Expected ' + show(a) + ' == ' + show(b), m); };
+  assert.strictEqual = function (a, b, m) { if (a !== b) fail('Expected ' + show(a) + ' to equal ' + show(b), m); };
+  assert.notStrictEqual = function (a, b, m) { if (a === b) fail('Expected ' + show(a) + ' not to equal ' + show(b), m); };
+  assert.deepStrictEqual = assert.deepEqual = function (a, b, m) { if (show(a) !== show(b)) fail('Expected ' + show(a) + ' to deeply equal ' + show(b), m); };
+  assert.match = function (s, r, m) { if (!r.test(s)) fail('Expected ' + show(s) + ' to match ' + r, m); };
+  assert.throws = function (fn, m) { try { fn(); } catch (e) { return; } fail('Expected the function to throw', m); };
+  assert.strict = assert;
+
   var modules = {
+    'node:test': test,
+    'node:assert': assert,
+    'assert': assert,
     'express': express,
     'express-session': session,
     'better-sqlite3': Database,
@@ -509,13 +571,18 @@ function labServer(cfg) {
     if (!server) return Promise.resolve({ok: false, why: 'Your server is not listening yet. End server.js with `app.listen(3000, ...)`.'});
     if (hung >= 2) return Promise.resolve({ok: false, why: hangWhy});
     if (c.fresh) jar = {};
+    ai.fail = c.ai ? 1 : 0;
+    var calls = ai.calls;
     return send(m, c.path, c.body, 1500).then(function (r) {
+      ai.fail = 0;
       if (r.hang) { hung++; return {ok: false, why: hangWhy}; }
       if (c.status && r.status !== c.status) {
         return {ok: false, why: label + ' returned ' + r.status + ' ' + (r.status === 404 && /^Cannot /.test(r.body)
           ? '(' + r.body + '): there is no route for it yet.' : short(r.body) + ', but the task expects ' + c.status + ' ' + (ST[c.status] || '') + '.')};
       }
       if (c.match && !new RegExp(c.match, 'i').test(r.body)) return {ok: false, why: label + ' replied ' + short(r.body) + ', which is not what the task asks for.'};
+      if (c.aiCalls === 0 && ai.calls > calls) return {ok: false, why: label + ' still called the AI API. Check the notes first, so bad input never costs an AI call.'};
+      if (c.aiCalls > 0 && ai.calls === calls) return {ok: false, why: label + ' did not call the AI API at `process.env.AI_API_URL`.'};
       if (c.cookie && !jar[c.cookie]) return {ok: false, why: 'After ' + label + ', the tester has no `' + c.cookie + '` cookie: the server did not start a session.'};
       return {ok: true};
     });
@@ -576,10 +643,77 @@ function labServer(cfg) {
     .then(function () {
       var s = document.createElement('script');
       // Same first line as server.js, so error line numbers match the editor.
-      s.textContent = '(function (require, process, module, exports, __dirname) {' + cfg.src + '\n})(__labRequire, __labProcess, {exports: {}}, {}, "/app");\n//# sourceURL=server.js';
+      s.textContent = '(function (require, process, module, exports, __dirname, fetch) {' + cfg.src + '\n})(__labRequire, __labProcess, {exports: {}}, {}, "/app", __labFetch);\n//# sourceURL=server.js';
       document.body.appendChild(s);
       return new Promise(function (r) { setTimeout(r, 30); });
     });
+}
+// ================= mock API for React labs (Module 7+) =================
+// `lab.api` = seed data. fetch('/api/...') (or http://localhost:PORT/api/...) is answered inside the preview by a
+// small clinic API, after a realistic delay; every call is logged to the Console like the Network tab.
+// Checks can slow it down, make the next calls fail with 500, reset the data and restart the React app.
+function labApi(cfg) {
+  var ST = cfg.statusText, conf = {delay: 400, fail: 0}, db;
+  function reset() { db = {slots: JSON.parse(JSON.stringify(cfg.data.slots || [])), bookings: []}; }
+  reset();
+  window.__labApi = function (o) {
+    if (o.reset) reset();
+    if (o.delay != null) conf.delay = o.delay;
+    if (o.fail != null) conf.fail = o.fail;
+  };
+  function route(method, path, body) {
+    if (path === '/api/slots' && method === 'GET') {
+      return [200, db.slots.filter(function (s) { return !s.booked; }).map(function (s) { return {id: s.id, time: s.time, doctor: s.doctor}; })];
+    }
+    if (path === '/api/bookings' && method === 'GET') return [200, db.bookings];
+    if (path === '/api/bookings' && method === 'POST') {
+      if (body === undefined) return [400, {error: 'Send JSON: add headers: {"Content-Type": "application/json"} and body: JSON.stringify({...})'}];
+      var slot = db.slots.filter(function (s) { return s.id === Number(body.slotId); })[0];
+      if (!body.patient || !String(body.patient).trim()) return [400, {error: 'patient is required'}];
+      if (!slot) return [404, {error: 'No slot with id ' + body.slotId}];
+      if (slot.booked) return [409, {error: 'Sorry, ' + slot.time + ' was just booked by someone else'}];
+      slot.booked = true;
+      var b = {id: db.bookings.length + 1, slotId: slot.id, time: slot.time, doctor: slot.doctor, patient: String(body.patient).trim()};
+      db.bookings.push(b);
+      return [201, b];
+    }
+    var known = path === '/api/slots' || path === '/api/bookings';
+    return [known ? 405 : 404, {error: known ? method + ' is not allowed on ' + path : 'No route for ' + method + ' ' + path + '. This API has GET /api/slots, GET /api/bookings and POST /api/bookings.'}];
+  }
+  var real = window.fetch;
+  window.fetch = function (input, init) {
+    var url = typeof input === 'string' ? input : input && input.url || String(input);
+    var m = String(url).match(/^(?:https?:\/\/localhost(?::\d+)?)?(\/api\/[^?#]*)/);
+    if (!m) return real ? real.apply(window, arguments) : Promise.reject(new TypeError('Failed to fetch'));
+    init = init || {};
+    var method = String(init.method || (input && input.method) || 'GET').toUpperCase(), path = m[1].replace(/\/$/, ''), body;
+    var type = new Headers(init.headers || {}).get('content-type') || '';
+    if (init.body != null && /json/i.test(type)) { try { body = JSON.parse(init.body); } catch (e) { body = undefined; } }
+    var wait = conf.delay, out;
+    if (conf.fail > 0) { conf.fail--; out = [500, {error: 'The clinic server had a problem. Try again.'}]; } else out = route(method, path, body);
+    return new Promise(function (ok) {
+      setTimeout(function () {
+        console.info('[API] ' + method + ' ' + path + ' → ' + out[0] + ' ' + (ST[out[0]] || '') + ' (' + wait + ' ms)');
+        ok(new Response(JSON.stringify(out[1]), {status: out[0], statusText: ST[out[0]] || '', headers: {'Content-Type': 'application/json'}}));
+      }, wait);
+    });
+  };
+  // Remember each React root, so checks can restart the app with fresh state.
+  var roots = [], create = window.ReactDOM && ReactDOM.createRoot;
+  if (create) ReactDOM.createRoot = function (el, opt) {
+    var r = create.call(ReactDOM, el, opt), rec = {el: el, opt: opt, root: r, node: null}, render = r.render;
+    r.render = function (node) { rec.node = node; return render.call(r, node); };
+    roots.push(rec);
+    return r;
+  };
+  window.__labRemount = function () {
+    var done = false;
+    roots.forEach(function (rec) {
+      if (!rec.node) return;
+      rec.root.unmount(); rec.root = create.call(ReactDOM, rec.el, rec.opt); rec.root.render(rec.node); done = true;
+    });
+    return done;
+  };
 }
 const SERVER_CSS = 'body{font:14px/1.45 system-ui,sans-serif;margin:0;padding:12px;background:#fafafa;color:#18181b}' +
   '#tester{display:grid;gap:8px;max-width:640px}.t-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}' +
@@ -1084,6 +1218,42 @@ const DIAGRAMS = {
         tr.classList.toggle('gone', st.gone === r);
         if (r === 1) tr.querySelector('.ph').textContent = st.ph ? '0917 555 9999' : '0917 555 0101';
       });
+    },
+  },
+  'fetch-roundtrip': {
+    title: 'One fetch, from click to screen',
+    build() {
+      const box = (k, name, note) => h('div', {class: 'dg-mw-b', 'data-k': k}, name, h('small', {}, note));
+      const arrow = () => h('span', {class: 'dg-mw-arrow', 'aria-hidden': 'true'}, '→');
+      return h('div', {class: 'dg-fx'},
+        h('div', {class: 'dg-mw-row'}, box('ui', 'React page', 'what the patient sees'), arrow(), box('eff', 'useEffect', 'runs after render'), arrow(),
+          box('net', 'fetch()', 'request over the network'), arrow(), box('api', 'REST API', 'GET /api/slots'), arrow(),
+          box('json', 'res.json()', 'JSON → array'), arrow(), box('state', 'setSlots()', 'state changes → re-render')),
+        h('div', {class: 'dg-fx-grid'},
+          h('div', {class: 'dg-fx-ui', 'aria-label': 'What the page shows'}, h('b', {}, 'Free appointment slots'), h('div', {class: 'dg-fx-view'})),
+          h('pre', {class: 'dg-mw-code'})));
+    },
+    steps: [
+      {text: 'The page renders first, before any data has arrived. `loading` starts as `true`, so the patient sees **Loading slots…**, not a blank screen.', on: ['ui'], ui: 'loading', code: "const [slots, setSlots] = useState([]);\nconst [loading, setLoading] = useState(true);"},
+      {text: 'After that first render, `useEffect` runs and calls `fetch`. The `[]` at the end means **once**, when the page opens. The request leaves the browser.', on: ['eff', 'net'], ui: 'loading', code: "useEffect(() => {\n  load();\n}, []);   // [] = run once"},
+      {text: 'The **REST API** on the server reads the database and replies with a status code and JSON. This takes time: a few milliseconds on Wi-Fi, seconds on weak mobile data.', on: ['api'], ui: 'loading', code: 'HTTP/1.1 200 OK\nContent-Type: application/json\n\n[{"id": 1, "time": "8:00 AM", "doctor": "Dr. Ana Santos"}, …]'},
+      {text: '`await res.json()` turns the JSON text into a JavaScript array. Then `setSlots(data)` saves it in **state**.', on: ['json', 'state'], ui: 'loading', code: "const res = await fetch('/api/slots');\nconst data = await res.json();\nsetSlots(data);\nsetLoading(false);"},
+      {text: 'State changed, so React **re-renders** and the list appears. You never touch the DOM yourself: you change state, React updates the page.', on: ['ui', 'state'], ui: 'list', code: "{slots.map(s => (\n  <li className=\"slot\" key={s.id}>…</li>\n))}"},
+      {text: 'The server fails with **500**. `fetch` does **not** throw for 500 or 404: it only throws when the network is down. Check `res.ok` yourself, show an error and offer **Retry**.', on: ['api', 'ui'], stop: 'api', ui: 'error', code: "if (!res.ok) throw new Error('HTTP ' + res.status);\n…\n} catch (e) {\n  setError('Could not load the slots.');\n}"},
+      {text: 'In real projects the React app and the API often run on different origins (`localhost:5173` and `localhost:3000`). The browser then blocks the reply unless the API allows it with a **CORS** header.', on: ['net', 'api'], ui: 'cors', code: '// on the API server (npm i cors)\napp.use(cors({origin: "http://localhost:5173"}));\n\n// the reply then carries\nAccess-Control-Allow-Origin: http://localhost:5173'},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-mw-b').forEach(b => {
+        b.classList.toggle('on', st.on.includes(b.dataset.k));
+        b.classList.toggle('stop', st.stop === b.dataset.k);
+      });
+      const v = stage.querySelector('.dg-fx-view');
+      v.className = 'dg-fx-view ' + st.ui;
+      v.replaceChildren(...(st.ui === 'list' ? ['8:00 AM · Dr. Ana Santos', '9:30 AM · Dr. Dan Cruz', '10:00 AM · Dr. Ana Santos', '1:30 PM · Dr. Carla Lim'].map(t => h('div', {class: 'dg-fx-slot'}, h('span', {}, t), h('i', {}, 'Book')))
+        : st.ui === 'error' ? [h('p', {}, 'Could not load the slots.'), h('i', {}, 'Retry')]
+          : st.ui === 'cors' ? [h('p', {}, 'Console: blocked by CORS policy: No \'Access-Control-Allow-Origin\' header')]
+            : [h('p', {}, 'Loading slots…')]));
+      stage.querySelector('.dg-mw-code').textContent = st.code;
     },
   },
   'status-classes': {

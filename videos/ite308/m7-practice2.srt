@@ -1,0 +1,171 @@
+1
+00:00:00,375 --> 00:00:02,738
+Let's Practice seven point two.
+
+2
+00:00:02,738 --> 00:00:05,825
+In this demonstration, your React app stops using
+
+3
+00:00:05,825 --> 00:00:08,012
+data typed in the code, and talks to
+
+4
+00:00:08,012 --> 00:00:10,650
+the clinic's API instead.
+
+5
+00:00:11,300 --> 00:00:12,712
+Start with the lesson.
+
+6
+00:00:12,712 --> 00:00:14,925
+The diagram follows one fetch:
+
+7
+00:00:14,925 --> 00:00:17,638
+the page renders, use effect calls fetch, the
+
+8
+00:00:17,638 --> 00:00:21,225
+API replies with JSON, and set state draws
+
+9
+00:00:21,225 --> 00:00:24,775
+the list. When you are ready, click Start.
+
+10
+00:00:25,451 --> 00:00:27,589
+Open script dot js.
+
+11
+00:00:27,589 --> 00:00:29,689
+The list is already drawn from the slots
+
+12
+00:00:29,689 --> 00:00:32,289
+state, but the state is empty.
+
+13
+00:00:32,289 --> 00:00:35,001
+The clinic API is built into the preview,
+
+14
+00:00:35,001 --> 00:00:37,451
+and every call appears in the Console, like
+
+15
+00:00:37,451 --> 00:00:39,276
+the Network tab.
+
+16
+00:00:39,926 --> 00:00:43,264
+Task one. An async load function fetches slash
+
+17
+00:00:43,264 --> 00:00:47,426
+api slash slots, reads the JSON, and saves
+
+18
+00:00:47,426 --> 00:00:48,701
+it in state.
+
+19
+00:00:48,701 --> 00:00:50,926
+Use effect with an empty array runs it
+
+20
+00:00:50,926 --> 00:00:52,989
+once, when the page opens.
+
+21
+00:00:52,989 --> 00:00:55,664
+The four slots appear, and the Console shows
+
+22
+00:00:55,664 --> 00:00:57,601
+two hundred OK.
+
+23
+00:00:58,302 --> 00:01:01,365
+Real networks are slow, and servers fail.
+
+24
+00:01:01,365 --> 00:01:03,502
+Add loading and error states.
+
+25
+00:01:03,502 --> 00:01:05,702
+Fetch does not throw for a five hundred,
+
+26
+00:01:05,702 --> 00:01:08,102
+so check res dot ok yourself.
+
+27
+00:01:08,102 --> 00:01:10,615
+Finally turns loading off either way.
+
+28
+00:01:10,615 --> 00:01:13,302
+Now the API fails, the app says so,
+
+29
+00:01:13,302 --> 00:01:15,952
+and Retry loads the list again.
+
+30
+00:01:38,385 --> 00:01:40,748
+To book, send a POST with a JSON
+
+31
+00:01:40,748 --> 00:01:43,598
+content type and the body as a JSON
+
+32
+00:01:43,598 --> 00:01:46,910
+string. A busy state disables every Book button
+
+33
+00:01:46,910 --> 00:01:49,360
+while the request travels, so a double click
+
+34
+00:01:49,360 --> 00:01:51,048
+cannot book twice.
+
+35
+00:01:51,048 --> 00:01:53,160
+Then show the notice, and load the list
+
+36
+00:01:53,160 --> 00:01:54,410
+again.
+
+37
+00:02:29,751 --> 00:02:31,764
+All seven tasks pass.
+
+38
+00:02:31,764 --> 00:02:34,489
+Answer the reflection, then click Submit, and click
+
+39
+00:02:34,489 --> 00:02:35,939
+again to confirm.
+
+40
+00:02:35,939 --> 00:02:38,351
+Your grade appears right away.
+
+41
+00:02:45,346 --> 00:02:48,334
+That's it. Next, in Let's Practice seven point
+
+42
+00:02:48,334 --> 00:02:50,509
+three, you will add an AI feature to
+
+43
+00:02:50,509 --> 00:02:53,221
+the back end, the safe way.
