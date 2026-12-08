@@ -161,7 +161,7 @@ const safeJson = v => JSON.stringify(v).replace(/</g, '\\u003c');
 function hookScript(n) {
   return '<script>(function(){var N=' + safeJson(n) + ';window.__labLogs=[];function send(m){m.__lab=N;try{parent.postMessage(m,"*")}catch(e){}}' +
     '["log","info","warn","error"].forEach(function(k){var o=console[k];console[k]=function(){var t=[].map.call(arguments,function(a){try{return typeof a==="object"?JSON.stringify(a):String(a)}catch(e){return String(a)}}).join(" ");window.__labLogs.push(t);send({log:{level:k,text:t}});if(o)o.apply(console,arguments)}});' +
-    'window.addEventListener("error",function(e){var t=(e.message||"Error")+(e.lineno?" (line "+e.lineno+")":"");window.__labLogs.push(t);send({log:{level:"error",text:t}})});})();<\/script>';
+    'window.__labErrs=[];window.addEventListener("error",function(e){var t=(e.message||"Error")+(e.lineno?" (line "+e.lineno+")":"");window.__labLogs.push(t);window.__labErrs.push(t);send({log:{level:"error",text:t}})});})();<\/script>';
 }
 function checkerScript(lab, n) {
   const tasks = lab.tasks.map(t => t.checks);
@@ -171,14 +171,23 @@ function checkerScript(lab, n) {
     'function setVal(f,v){var P=f.tagName==="TEXTAREA"?HTMLTextAreaElement:f.tagName==="SELECT"?HTMLSelectElement:HTMLInputElement;var d=Object.getOwnPropertyDescriptor(P.prototype,"value");if(d&&d.set)d.set.call(f,v);else f.value=v}' +
     // React re-renders after the event returns, so actions wait a moment before their `then` check.
     'function tick(){return new Promise(function(r){setTimeout(r,' + (lab.react ? 80 : 0) + ')})}' +
-    'async function chk(c){if(c.type==="count"){var n=els(c.sel).length;return n>=(c.min==null?1:c.min)&&n<=(c.max==null?1e9:c.max)}' +
-    'if(c.type==="text")return els(c.sel).some(function(e){return re(c.match).test(e.textContent)});' +
-    'if(c.type==="style")return els(c.sel).some(function(e){return re(c.match).test(getComputedStyle(e)[c.prop])});' +
-    'if(c.type==="console")return (window.__labLogs||[]).some(function(t){return re(c.match).test(t)});' +
-    'if(c.type==="click"){var b=els(c.sel)[0];if(!b)return false;b.click();await tick();return c.then.type?chk(c.then):els(c.then.sel).some(function(e){return re(c.then.match).test(e.textContent)})}' +
-    'if(c.type==="input"){var f=els(c.sel)[0];if(!f)return false;setVal(f,c.value);f.dispatchEvent(new Event("input",{bubbles:true}));f.dispatchEvent(new Event("change",{bubbles:true}));await tick();return c.then?chk(c.then):true}' +
+    // Y = why the last check failed, in plain words for the student (never the answer).
+    'var Y="";function no(m){Y=m;return false}function q(s){return "`"+s+"`"}function cut(t){t=String(t).replace(/\\s+/g," ").trim();return t.length>60?t.slice(0,57)+"…":t}' +
+    'function cnt(c,n){var a=c.min==null?1:c.min,b=c.max==null?1e9:c.max;if(n>=a&&n<=b)return true;' +
+    'return no(b===0?"Expected no "+q(c.sel)+", found "+n+".":a===b?"Expected "+a+" "+q(c.sel)+", found "+n+".":n<a?"Expected at least "+a+" "+q(c.sel)+", found "+n+".":"Expected at most "+b+" "+q(c.sel)+", found "+n+".")}' +
+    'async function chk(c){if(c.type==="count")return cnt(c,els(c.sel).length);' +
+    'if(c.type==="text"){var E=els(c.sel);if(!E.length)return no("No element matches "+q(c.sel)+" yet.");if(E.some(function(e){return re(c.match).test(e.textContent)}))return true;' +
+    'return no(E.length===1?q(c.sel)+" shows \\""+cut(E[0].textContent)+"\\", not what the task asks for.":"None of the "+E.length+" "+q(c.sel)+" show what the task asks for (the first shows \\""+cut(E[0].textContent)+"\\").")}' +
+    'if(c.type==="style"){var E=els(c.sel);if(!E.length)return no("No element matches "+q(c.sel)+" yet.");if(E.some(function(e){return re(c.match).test(getComputedStyle(e)[c.prop])}))return true;' +
+    'return no(q(c.sel)+" has "+c.prop.replace(/[A-Z]/g,function(m){return "-"+m.toLowerCase()})+": "+cut(getComputedStyle(E[0])[c.prop])+", not what the task asks for.")}' +
+    'if(c.type==="console")return (window.__labLogs||[]).some(function(t){return re(c.match).test(t)})||no("The Console does not show the expected message yet.");' +
+    'if(c.type==="click"){var b=els(c.sel)[0];if(!b)return no("No element matches "+q(c.sel)+", so there is nothing to click.");b.click();await tick();' +
+    'var t=c.then.type?c.then:{type:"text",sel:c.then.sel,match:c.then.match};return await chk(t)||no("After clicking "+q(c.sel)+": "+Y)}' +
+    'if(c.type==="input"){var f=els(c.sel)[0];if(!f)return no("No element matches "+q(c.sel)+", so there is nowhere to type.");setVal(f,c.value);f.dispatchEvent(new Event("input",{bubbles:true}));f.dispatchEvent(new Event("change",{bubbles:true}));await tick();' +
+    'return c.then?(await chk(c.then)||no((c.value.trim()?"After typing \\""+c.value+"\\"":"After clearing or typing only spaces")+" in "+q(c.sel)+": "+Y)):true}' +
     'return null}' +
-    'async function run(){var r=[];for(var i=0;i<T.length;i++){var row=[];for(var j=0;j<T[i].length;j++){var v;try{v=await chk(T[i][j])}catch(e){v=false}row.push(v)}r.push(row)}parent.postMessage({__lab:N,checks:r},"*")}' +
+    'async function run(){var r=[],w=[];for(var i=0;i<T.length;i++){var row=[],why="";for(var j=0;j<T[i].length;j++){var v;Y="";try{v=await chk(T[i][j])}catch(e){v=no("Checking this task hit an error: "+e.message)}row.push(v);if(v===false&&!why)why=Y}r.push(row);w.push(why)}' +
+    'parent.postMessage({__lab:N,checks:r,why:w,errs:window.__labErrs||[]},"*")}' +
     'function go(){setTimeout(run,' + (lab.react ? 1200 : 300) + ')}if(document.readyState==="complete")go();else window.addEventListener("load",go);})();<\/script>';
 }
 /** Source checks need the raw files, so they run here; DOM/style/console/click checks run in the frame. */
@@ -204,7 +213,7 @@ function compose(lab, files, n, withChecks) {
     });
     if (deferred) html = /<\/body>/i.test(html) ? html.replace(/<\/body>/i, () => deferred + '</body>') : html + deferred;
   }
-  const head = CSP + hookScript(n) + (lab.react ? REACT_CDN.map(u => '<script src="' + u + '"><\/script>').join('') : '');
+  const head = CSP + hookScript(n) + (lab.react ? REACT_CDN.map(u => '<script crossorigin src="' + u + '"><\/script>').join('') : '');
   const doctype = html.match(/^\s*<!doctype[^>]*>/i);
   const body = doctype ? html.slice(doctype[0].length) : html;
   return (doctype ? doctype[0] : '') + head + body + (withChecks ? checkerScript(lab, n) : '');
@@ -217,20 +226,29 @@ function showPreview(frame, lab, files, onLog) {
   bus.set(n, {win: frame.contentWindow, fn: d => { if (d.log && onLog) onLog(d.log); }});
   frame.srcdoc = compose(lab, files, n, false);
 }
-/** Runs the task checks in a hidden frame. Resolves {results, score}. */
+/** Runs the task checks in a hidden frame. Resolves {results, why, score}; why[i] says, in plain words, why task i failed. */
 function runChecks(frame, lab, files) {
   return new Promise(ok => {
     const n = nonce();
     if (frame._n) bus.delete(frame._n);
+    if (frame._cancel) frame._cancel();   // a newer run replaces this one: settle it now so its timer cannot overwrite fresh results
     frame._n = n;
-    const done = raw => {
-      bus.delete(n); clearTimeout(timer);
-      const results = lab.tasks.map((t, i) => t.checks.every((c, j) =>
-        c.type === 'source' ? sourceCheck(c, files) : Boolean(raw && raw[i] && raw[i][j])));
-      ok({results, score: Math.round(results.filter(Boolean).length / lab.tasks.length * 100)});
+    const done = d => {
+      bus.delete(n); clearTimeout(timer); frame._cancel = null;
+      const raw = d && d.checks, err = d && d.errs && d.errs[0];
+      const why = lab.tasks.map(() => '');
+      const results = lab.tasks.map((t, i) => t.checks.every((c, j) => {
+        const pass = c.type === 'source' ? sourceCheck(c, files) : Boolean(raw && raw[i] && raw[i][j]);
+        if (!pass && !why[i]) why[i] = c.type === 'source' ? 'Your ' + FILE_NAMES[c.file || 'html'] + ' does not do this yet.'
+          : !raw ? 'The preview did not finish loading. Open the Console below to look for an error.'
+          : (err ? 'Your code has an error: ' + String(err).split('\n')[0].replace(/^Uncaught /, '').replace('/Inline Babel script: ', '').replace(/\((\d+):\d+\)/, '(line $1)').slice(0, 160) + ' Fix it first. ' : '') + ((d.why && d.why[i]) || '');
+        return pass;
+      }));
+      ok({results, why, score: Math.round(results.filter(Boolean).length / lab.tasks.length * 100)});
     };
     const timer = setTimeout(() => done(null), lab.react ? 20000 : 6000); // React labs load React + Babel first
-    bus.set(n, {win: frame.contentWindow, fn: d => { if (d.checks) done(d.checks); }});
+    frame._cancel = () => { clearTimeout(timer); frame._cancel = null; ok(null); };
+    bus.set(n, {win: frame.contentWindow, fn: d => { if (d.checks) done(d); }});
     frame.srcdoc = compose(lab, files, n, true);
   });
 }
@@ -239,11 +257,19 @@ const sandboxFrame = (cls, title) => h('iframe', {class: cls, sandbox: 'allow-sc
 function checklist(lab) {
   const meter = h('i', {style: 'width:0'});
   const label = h('strong', {}, '0 of ' + lab.tasks.length + ' tasks');
-  const items = lab.tasks.map((t, i) => h('li', {}, h('span', {class: 'tick', 'aria-hidden': 'true'}), h('div', {}, rich((i + 1) + '. ' + t.text))));
+  const hints = lab.tasks.map(() => h('div', {class: 'task-why', role: 'status'}));
+  const items = lab.tasks.map((t, i) => h('li', {}, h('span', {class: 'tick', 'aria-hidden': 'true'}), h('div', {}, rich((i + 1) + '. ' + t.text), hints[i])));
   const el = h('div', {}, h('div', {class: 'row spread'}, label, h('span', {class: 'muted small'}, 'Auto-checked')),
     h('div', {class: 'meter'}, meter), h('ol', {class: 'tasks'}, items));
-  return {el, update({results, score}) {
+  const fails = lab.tasks.map(() => 0);
+  return {el, update({results, score, why}) {
+    // Only the first unfinished task explains itself (later ones usually fail because of it);
+    // its written hint appears once the student has tried it a few times.
+    const first = results.indexOf(false);
     items.forEach((li, i) => {
+      fails[i] = results[i] ? 0 : fails[i] + 1;
+      const t = lab.tasks[i], show = i === first && why && why[i];
+      hints[i].replaceChildren(...(show ? [h('span', {}, rich(why[i]))] : []), ...(show && t.hint && fails[i] >= 3 ? [h('div', {}, rich('**Hint:** ' + t.hint))] : []));
       li.classList.toggle('pass', results[i]);
       li.firstChild.textContent = results[i] ? '✓' : '';
       li.setAttribute('aria-label', (results[i] ? 'Done: ' : 'Not yet: ') + lab.tasks[i].text.replace(/`/g, ''));
@@ -1098,6 +1124,7 @@ async function studentLab(labId, teacherPreview, startStep) {
   async function refresh() {
     work.refreshPreview();
     const result = await work.check();
+    if (!result) return;   // replaced by a newer check
     score = result.score;
     presence.score(score);
     list.update(result);
@@ -1398,8 +1425,8 @@ async function teacherReview(email, queue, back) {
   if (!isForm) {
     work.refreshPreview();
     const result = await work.check();
-    list.update(result);
-    if (sub.grade == null && grade.value === '') grade.value = result.score;
+    if (result) list.update(result);
+    if (result && sub.grade == null && grade.value === '') grade.value = result.score;
   }
 }
 
