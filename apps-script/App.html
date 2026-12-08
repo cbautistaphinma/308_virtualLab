@@ -1437,6 +1437,15 @@ const DIAGRAMS = {
 // Diagrams play only while they are on screen: scrolling away pauses, scrolling back resumes, and only one plays at
 // a time. Pause/Play, Back/Next and Replay are always available; a student's Pause is respected until they press Play.
 let playingDiagram = null;
+// one shared audio player for diagram narration, so only one voice ever plays
+const DG_VOICE = {a: new Audio(), owner: null};
+DG_VOICE.a.preload = 'auto';
+function dgListen(on) {   // the Listen choice is remembered on this device
+  try {
+    if (on !== undefined) localStorage.setItem('dg-listen', on ? '1' : '');
+    return localStorage.getItem('dg-listen') === '1';
+  } catch (e) { if (on !== undefined) DG_VOICE.mem = on; return Boolean(DG_VOICE.mem); }
+}
 const DG_SEEN = new Set();   // diagrams at least 60% on screen
 let dgPickTimer = null;
 function pickDiagram() {
@@ -1465,9 +1474,41 @@ function diagram(name, big) {
   const WORD_MS = 320;
   const wordsIn = n => (String(d.steps[n].text).match(/\S+/g) || []).length;
   const dur = n => Math.max(3400, wordsIn(n) * WORD_MS + 1500);
+  // Listen mode: each step is read aloud (pre-recorded voice) and the words light up as they are spoken;
+  // the next step starts when the voice finishes. Falls back to the silent pace if audio cannot play.
+  const voice = typeof DG_AUDIO !== 'undefined' && DG_AUDIO.d[name] || null;
+  const spoken = n => voice && dgListen() && voice[i] && voice[i].t.length === n;
+  let raf = 0;
+  const hush = () => {
+    cancelAnimationFrame(raf);
+    if (DG_VOICE.owner === ctl) { DG_VOICE.a.pause(); DG_VOICE.a.onended = DG_VOICE.a.onerror = null; DG_VOICE.owner = null; }
+  };
+  const sweepFrom = (words, k) => {
+    sweep = setInterval(() => { if (k >= words.length) { clearInterval(sweep); return; } words[k++].classList.add('lit'); }, WORD_MS);
+  };
+  const speak = words => {
+    const a = DG_VOICE.a, st = voice[i];
+    if (DG_VOICE.owner && DG_VOICE.owner !== ctl) DG_VOICE.owner.pause();
+    DG_VOICE.owner = ctl;
+    a.src = DG_AUDIO.base + name + '-' + i + '.mp3?v=' + st.v;
+    const silent = () => { if (DG_VOICE.owner !== ctl || !timer) return; hush(); clearTimeout(timer); timer = setTimeout(advance, dur(i)); sweepFrom(words, words.filter(w => w.classList.contains('lit')).length); };
+    a.onerror = silent;
+    a.onended = () => { cancelAnimationFrame(raf); words.forEach(w => w.classList.add('lit')); clearTimeout(timer); timer = setTimeout(advance, 900); };
+    const light = () => {
+      if (!el.isConnected) { pause(); return; }
+      const t = a.currentTime + 0.05;
+      words.forEach((w, k) => { if (st.t[k] <= t) w.classList.add('lit'); });
+      if (!a.paused) raf = requestAnimationFrame(light);
+    };
+    a.onplaying = light;
+    clearTimeout(timer); timer = setTimeout(advance, 60000);   // watchdog, in case the audio stalls
+    const p = a.play();
+    if (p && p.catch) p.catch(silent);   // autoplay blocked (no click yet) or offline: keep the silent pace
+  };
   const karaoke = () => {
-    clearInterval(sweep); cap.classList.remove('karaoke');
-    if (!timer || reduceMotion()) return;
+    clearInterval(sweep); hush(); cap.classList.remove('karaoke');
+    if (!timer || reduceMotion() && !spoken(voice && voice[i] ? voice[i].t.length : -1)) return;
+    cap.replaceChildren(...rich(d.steps[i].text).flat(9));   // fresh text, so words are never wrapped twice
     const words = [];
     const walk = document.createTreeWalker(cap, NodeFilter.SHOW_TEXT);
     const nodes = [];
@@ -1482,8 +1523,7 @@ function diagram(name, big) {
       t.replaceWith(frag);
     });
     cap.classList.add('karaoke');
-    let k = 0;
-    sweep = setInterval(() => { if (k >= words.length) { clearInterval(sweep); return; } words[k++].classList.add('lit'); }, WORD_MS);
+    if (spoken(words.length)) speak(words); else sweepFrom(words, 0);
   };
   const prev = h('button', {type: 'button', class: 'ghost sm', 'aria-label': 'Previous step'}, '‹');
   const next = h('button', {type: 'button', class: 'ghost sm', 'aria-label': 'Next step'}, '›');
@@ -1494,6 +1534,7 @@ function diagram(name, big) {
     toggle.textContent = on ? '❚❚ Pause' : last() && started ? '▶ Play again' : '▶ Play';
     toggle.setAttribute('aria-pressed', String(on));
     el.classList.toggle('playing', on);
+    if (listen) { const l = dgListen(); listen.textContent = l ? '🔊 Listening' : '🔈 Listen'; listen.setAttribute('aria-pressed', String(l)); }
   };
   const show = n => {
     i = Math.max(0, Math.min(d.steps.length - 1, n));
@@ -1504,22 +1545,21 @@ function diagram(name, big) {
     prev.disabled = i === 0; next.disabled = last();
   };
   const pause = () => {
-    clearTimeout(timer); timer = null; clearInterval(sweep); cap.classList.remove('karaoke');
+    clearTimeout(timer); timer = null; clearInterval(sweep); hush(); cap.classList.remove('karaoke');
     if (playingDiagram === ctl) playingDiagram = null; label();
   };
-  const tick = () => {
-    timer = setTimeout(() => {
-      if (!el.isConnected || last()) { pause(); return; }
-      show(i + 1); karaoke();
-      if (last()) timer = setTimeout(pause, dur(i)); else tick();
-    }, dur(i));
-  };
+  function advance() {
+    if (!el.isConnected || last()) { pause(); return; }
+    show(i + 1); step();
+  }
+  // plays the current step: silent pace by default; Listen mode replaces the timer when the voice starts
+  const step = () => { clearTimeout(timer); timer = setTimeout(advance, dur(i)); karaoke(); };
   const run = fromStart => {
     if (playingDiagram && playingDiagram !== ctl) playingDiagram.pause();
     clearTimeout(timer);
     if (fromStart || last()) show(0);
     started = true; playingDiagram = ctl;
-    tick(); karaoke();
+    step();
     label();
   };
   const ctl = {pause, big, playing: () => Boolean(timer), run: f => run(f), wants: () => !userPaused && !reduceMotion() && !(started && last())};
@@ -1527,10 +1567,14 @@ function diagram(name, big) {
   next.onclick = () => { userPaused = true; pause(); show(i + 1); label(); };
   toggle.onclick = () => { if (timer) { userPaused = true; pause(); } else { userPaused = false; run(false); } };
   const replay = h('button', {type: 'button', class: 'ghost sm', onclick: () => { userPaused = false; run(true); }}, '↻ Replay');
+  const listen = voice ? h('button', {type: 'button', class: 'ghost sm dg-listen', title: 'Read each step aloud', onclick: () => {
+    dgListen(!dgListen()); userPaused = false;
+    if (dgListen() || timer) run(false); else label();   // turning it on starts this step with the voice
+  }}) : null;
   const el = h('figure', {class: 'dg' + (big ? ' big' : '')},
     big ? null : h('div', {class: 'dg-head'}, h('strong', {}, d.title), h('button', {type: 'button', class: 'ghost sm', title: 'Open larger', onclick: () => { pause(); openDialog(d.title, diagram(name, true)); }}, 'Expand')),
     stage, cap,
-    h('div', {class: 'dg-ctl'}, prev, count, next, toggle, replay));
+    h('div', {class: 'dg-ctl'}, prev, count, next, toggle, replay, listen));
   show(0); label();
   if (big) { if (!reduceMotion()) setTimeout(() => run(true), 300); return el; }
   ctl.el = el;

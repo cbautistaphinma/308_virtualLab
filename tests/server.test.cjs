@@ -326,3 +326,18 @@ test('a module Lesson opens by itself when any activity in its module is open', 
   const closed = app.assignmentsFrom_([['ITE 308', 'ite308-m3-practice2', true, ''], ['ITE 308', 'ite308-m3-lesson', false, '']]);
   assert.ok(!closed.find(a => a.labId === 'ite308-m3-lesson').open, 'an explicit teacher setting wins');
 });
+
+test('every diagram step has narration whose word timings match the words on screen', async () => {
+  const fs = require('fs'), path = require('path');
+  const {loadDiagrams, tokens} = await import(path.join(__dirname, '../tools/lesson-video/diagram-audio.mjs'));
+  const html = fs.readFileSync(path.join(__dirname, '../apps-script/DiagramAudio.html'), 'utf8');
+  const A = JSON.parse(html.match(/const DG_AUDIO = (\{.*\});/)[1]);
+  const D = loadDiagrams(fs.readFileSync(path.join(__dirname, '../apps-script/App.html'), 'utf8'));
+  const bad = [];
+  for (const [name, d] of Object.entries(D)) d.steps.forEach((st, i) => {
+    const v = A.d[name] && A.d[name][i];
+    if (!v || v.t.length !== tokens(st.text).length) bad.push(name + ' step ' + (i + 1));
+    else if (!fs.existsSync(path.join(__dirname, '../videos/diagrams', name + '-' + i + '.mp3'))) bad.push(name + '-' + i + '.mp3 missing');
+  });
+  assert.equal(bad.length, 0, 'Run node tools/lesson-video/diagram-audio.mjs. Out of date: ' + bad.join(', '));
+});

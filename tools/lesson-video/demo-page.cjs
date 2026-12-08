@@ -36,6 +36,7 @@ const google = {script: {run: (function mk(ok, bad) { return new Proxy({}, {get:
 const html = read('Index.html')
   .replace("<?!= include_('Styles') ?>", () => '<meta name="viewport" content="width=device-width, initial-scale=1"><title>Lab demo</title>' + read('Styles.html'))
   .replace('<?!= boot ?>', () => J(boot))
+  .replace("<?!= include_('DiagramAudio') ?>", () => read('DiagramAudio.html'))
   .replace("<?!= include_('App') ?>", () => mock + read('App.html').replace("sandbox: 'allow-scripts allow-modals'", "sandbox: 'allow-scripts allow-modals allow-same-origin'") /* filming only: lets the recorder click inside the preview */ + `<script>try{localStorage.clear()}catch(e){}setTimeout(()=>go(()=>studentLab(${J(labId)})),300)<\/script>`);
 fs.writeFileSync(out, html);
 console.log('wrote', out);
