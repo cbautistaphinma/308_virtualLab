@@ -269,7 +269,7 @@ function checklist(lab) {
     items.forEach((li, i) => {
       fails[i] = results[i] ? 0 : fails[i] + 1;
       const t = lab.tasks[i], show = i === first && why && why[i];
-      hints[i].replaceChildren(...(show ? [h('span', {}, rich(why[i]))] : []), ...(show && t.hint && fails[i] >= 3 ? [h('div', {}, rich('**Hint:** ' + t.hint))] : []));
+      hints[i].replaceChildren(...(show ? [h('b', {class: 'task-why-label'}, 'Why it\'s not done yet'), h('span', {}, rich(why[i]))] : []), ...(show && t.hint && fails[i] >= 3 ? [h('div', {class: 'task-hint'}, rich('**Hint:** ' + t.hint))] : []));
       li.classList.toggle('pass', results[i]);
       li.firstChild.textContent = results[i] ? '✓' : '';
       li.setAttribute('aria-label', (results[i] ? 'Done: ' : 'Not yet: ') + lab.tasks[i].text.replace(/`/g, ''));
