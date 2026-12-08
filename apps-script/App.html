@@ -751,6 +751,176 @@ function labApi(cfg) {
     return done;
   };
 }
+// ================= live demo of a finished app (lesson "See what you will build") =================
+// The finished Clinic Booking App for 8.4, written in plain JavaScript (not React), so it shows students the
+// target without handing them the hooks solution. It runs on the same mock API as the lab, inside its own
+// sandboxed frame. A tour (one diagram step = one list of actions) drives it; any real click or key press
+// inside it stops the tour, so the student can try it themselves.
+const CLINIC_DATA = {slots: [{id: 1, time: '8:00 AM', doctor: 'Dr. Ana Santos'}, {id: 2, time: '9:30 AM', doctor: 'Dr. Dan Cruz'}, {id: 3, time: '10:00 AM', doctor: 'Dr. Ana Santos'}, {id: 4, time: '1:30 PM', doctor: 'Dr. Carla Lim'}],
+  patients: [{id: 1, name: 'Ana Reyes', barangay: 'Mabini', prefers: 'mornings'}, {id: 2, name: 'Anabel Cruz', barangay: 'San Isidro', prefers: 'afternoons'}, {id: 3, name: 'Daniel Ramos', barangay: 'Poblacion', prefers: 'mornings'}, {id: 4, name: 'Juan Dela Cruz', barangay: 'Mabini', prefers: 'afternoons'}, {id: 5, name: 'Carla Lim', barangay: 'Bagong Silang', prefers: 'mornings'}, {id: 6, name: 'Ben Torres', barangay: 'Poblacion', prefers: 'mornings'}, {id: 7, name: 'Liza Manalo', barangay: 'San Isidro', prefers: 'afternoons'}, {id: 8, name: 'Mario Santos', barangay: 'Mabini', prefers: 'mornings'}, {id: 10, name: 'Rosa Villanueva', barangay: 'Poblacion', prefers: 'mornings'}]};
+const DEMO_CSS = 'body{font:15px/1.45 system-ui,sans-serif;margin:0;padding:14px;color:#18181b;background:#fff}' +
+  '#app{display:grid;grid-template-columns:1fr 1fr;gap:10px 20px;align-items:start;padding:4px}.col{display:grid;gap:8px}.wide{grid-column:1/-1}' +
+  'h1{font-size:1.15rem;margin:0}h2{font-size:.95rem;margin:0}label{font-weight:600;font-size:.9rem}' +
+  'input{padding:8px;border:1px solid #a1a1aa;border-radius:6px;font:inherit;width:100%;box-sizing:border-box}' +
+  'ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}' +
+  'button{padding:6px 12px;border-radius:6px;border:1px solid #a1a1aa;background:#fff;font:inherit;cursor:pointer;color:inherit}button:disabled{opacity:.5;cursor:not-allowed}' +
+  '.patient{width:100%;text-align:left}.patient small{color:#52525b}#selected{margin:0;font-weight:600}' +
+  '.slot{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid #e4e4e7;border-radius:8px;padding:6px 8px;font-size:.9rem;transition:background .3s,border-color .3s}' +
+  '.slot.mine{border-color:#16a34a;background:#f0fdf4}.muted{color:#52525b;margin:0;font-size:.9rem}' +
+  '#notice{color:#166534;margin:0;min-height:1.3em;font-weight:600}#err{color:#b91c1c;margin:0;font-weight:600}#err:empty{display:none}' +
+  '#suggest{border-color:#7c3aed;color:#6d28d9}#suggestion{border:1px dashed #7c3aed;border-radius:8px;padding:8px;background:#faf5ff;font-size:.9rem}#suggestion:empty{display:none}#suggestion small{display:block;color:#6d28d9;margin-top:4px}' +
+  ':focus-visible{outline:3px solid #2563eb;outline-offset:2px}.kb{outline:3px solid #2563eb!important;outline-offset:2px}' +
+  '.tour-ring{outline:3px solid #eab308!important;outline-offset:3px;border-radius:8px}' +
+  '@media(max-width:560px){#app{grid-template-columns:1fr}}';
+function clinicDemo(N) {
+  var $ = function (s) { return document.querySelector(s); };
+  var S, timer = 0, ctrl = null;
+  var fresh = function () { return {query: '', results: [], searching: false, patient: null, slots: [], loadingSlots: false, notice: '', error: '', busy: false, asking: false, suggestion: null}; };
+  var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); };
+  document.getElementById('app').innerHTML = '<h1 class="wide">Clinic booking</h1>' +
+    '<div class="col"><label for="search">Patient name</label><input id="search" autocomplete="off" placeholder="Type at least 2 letters">' +
+    '<p id="hint" class="muted"></p><ul id="results"></ul></div>' +
+    '<div class="col"><p id="selected"></p><h2>Free slots</h2><ul id="slots"></ul>' +
+    '<button type="button" id="suggest" disabled>✨ Suggest a time</button><div id="suggestion"></div></div>' +
+    '<div class="wide"><p id="notice" role="status"></p><p id="err" role="alert"></p></div>';
+  var input = $('#search');
+  function draw() {
+    var q = S.query.trim();
+    $('#hint').textContent = S.searching ? 'Searching…' : q.length < 2 ? 'Type at least 2 letters' : !S.results.length && !S.error ? 'No patients found' : '';
+    $('#results').innerHTML = S.results.map(function (p, i) { return '<li><button type="button" class="patient" data-i="' + i + '">' + esc(p.name) + ' <small>· Brgy. ' + esc(p.barangay) + '</small></button></li>'; }).join('');
+    $('#selected').textContent = S.patient ? 'Booking for ' + S.patient.name : '';
+    $('#slots').innerHTML = !S.patient ? '<li class="muted">Pick a patient to see the free slots.</li>' : S.loadingSlots && !S.slots.length ? '<li class="muted">Loading slots…</li>'
+      : S.slots.map(function (s, i) { return '<li class="slot' + (s.mine ? ' mine' : '') + '"><span>' + esc(s.time) + ' · ' + esc(s.doctor) + '</span><button type="button" class="book" data-i="' + i + '"' + (S.busy || s.mine ? ' disabled' : '') + '>' + (s.mine ? 'Booked ✓' : 'Book') + '</button></li>'; }).join('');
+    var sg = $('#suggest');
+    sg.disabled = !S.patient || S.asking; sg.textContent = S.asking ? 'Asking the AI…' : '✨ Suggest a time';
+    $('#suggestion').innerHTML = S.suggestion ? '<strong>' + esc(S.suggestion.time || 'No time') + '</strong> ' + esc(S.suggestion.reason) + '<small>' + esc(S.suggestion.label) + '</small>' : '';
+    $('#notice').textContent = S.notice; $('#err').textContent = S.error;
+  }
+  function search() {
+    clearTimeout(timer); if (ctrl) ctrl.abort();
+    var q = S.query.trim();
+    if (q.length < 2) { S.results = []; S.searching = false; draw(); return; }
+    S.searching = true; S.error = ''; draw();
+    timer = setTimeout(function () {
+      var my = ctrl = new AbortController();
+      fetch('/api/patients?q=' + encodeURIComponent(q), {signal: my.signal})
+        .then(function (r) { if (!r.ok) throw new Error('search failed'); return r.json(); })
+        .then(function (list) { S.results = list; S.searching = false; draw(); })
+        .catch(function (e) { if (e.name === 'AbortError') return; S.searching = false; S.results = []; S.error = 'Could not search. Try again.'; draw(); });
+    }, 300);
+  }
+  function loadSlots() {
+    S.loadingSlots = true; draw();
+    return fetch('/api/slots').then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
+      .then(function (list) { S.slots = list; })
+      .catch(function () { S.error = 'Could not load the slots. Try again.'; })
+      .then(function () { S.loadingSlots = false; draw(); });
+  }
+  function pick(p) { S.patient = p; S.suggestion = null; S.notice = ''; S.error = ''; S.slots = []; loadSlots(); }
+  function book(slot) {
+    var before = S.slots.map(function (s) { return Object.assign({}, s); });
+    slot.mine = true; S.busy = true; S.notice = ''; S.error = ''; draw();
+    fetch('/api/bookings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({slotId: slot.id, patient: S.patient.name})})
+      .then(function (r) { return r.json().then(function (d) { return {ok: r.ok, d: d}; }); })
+      .then(function (x) {
+        if (x.ok) { S.notice = 'Booked ' + slot.time + ' for ' + S.patient.name; return; }
+        S.slots = before; S.error = x.d.error || 'Could not book. Try again.'; return loadSlots();
+      })
+      .catch(function () { S.slots = before; S.error = 'Could not book. Check your connection.'; })
+      .then(function () { S.busy = false; draw(); });
+  }
+  function suggest() {
+    S.asking = true; S.suggestion = null; S.error = ''; draw();
+    fetch('/api/suggest', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({patientId: S.patient.id})})
+      .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
+      .then(function (d) { S.suggestion = d; })
+      .catch(function () { S.error = 'The AI assistant is busy. Try again in a minute.'; })
+      .then(function () { S.asking = false; draw(); });
+  }
+  input.addEventListener('input', function () { S.query = input.value; search(); });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b || b.disabled) return;
+    if (b.classList.contains('patient')) pick(S.results[b.dataset.i]);
+    else if (b.classList.contains('book')) book(S.slots[b.dataset.i]);
+    else if (b.id === 'suggest') suggest();
+  });
+  function reset() { clearTimeout(timer); if (ctrl) ctrl.abort(); window.__labApi({reset: true, delay: 400}); S = fresh(); input.value = ''; draw(); }
+  reset();
+
+  // ---------- the tour ----------
+  var token = 0;
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  function ring(sels) {
+    [].forEach.call(document.querySelectorAll('.tour-ring, .kb'), function (e) { e.classList.remove('tour-ring', 'kb'); });
+    [].concat(sels || []).forEach(function (s) { var e = $(s); if (e) { e.classList.add('tour-ring'); show(e); } });
+  }
+  function show(e) {   // scroll inside this frame only, never the lesson page
+    var r = e.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > innerHeight) scrollBy({top: r.top - 40, behavior: 'smooth'});
+  }
+  function until(sel, ms) {
+    var end = Date.now() + (ms || 5000);
+    return new Promise(function (ok) { (function poll() { if ($(sel) || Date.now() > end) ok(); else setTimeout(poll, 60); })(); });
+  }
+  var setQuery = function (t) { input.value = t; S.query = t; search(); };
+  var click = function (sel) { var e = $(sel); if (e && !e.disabled) e.click(); };
+  async function toSlots(my) {
+    reset(); window.__labApi({delay: 40}); setQuery('ana');
+    await until('#results .patient'); if (my !== token) return;
+    click('#results .patient'); await until('#slots .book');
+    window.__labApi({delay: 400});
+  }
+  async function run(acts) {
+    var my = ++token;
+    for (var k = 0; k < acts.length && my === token; k++) {
+      var a = acts[k], op = a[0];
+      if (op === 'reset') reset();
+      else if (op === 'slots') await toSlots(my);
+      else if (op === 'api') window.__labApi(a[1]);
+      else if (op === 'ring') ring(a[1]);
+      else if (op === 'wait') await sleep(a[1]);
+      else if (op === 'until') await until(a[1], a[2]);
+      else if (op === 'click') click(a[1]);
+      else if (op === 'type') { for (var c = 0; c < a[1].length && my === token; c++) { setQuery(input.value + a[1][c]); await sleep(a[2] || 240); } }
+      else if (op === 'kb') { ring(null); var e = $(a[1]); if (e) { e.classList.add('kb'); show(e); } }
+    }
+  }
+  window.addEventListener('message', function (e) { if (e.source === parent && e.data && e.data.tour) run(e.data.tour); });
+  // A real click or key press means the student has taken over: stop the tour and tell the lesson page.
+  ['pointerdown', 'keydown'].forEach(function (t) {
+    addEventListener(t, function (e) { if (!e.isTrusted) return; if (token >= 0) { token++; ring(null); } parent.postMessage({__lab: N, user: true}, '*'); }, true);
+  });
+  parent.postMessage({__lab: N, ready: true}, '*');
+}
+function demoPage(n) {
+  return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' + CSP +
+    '<title>Clinic booking demo</title><style>' + DEMO_CSS + '</style></head><body><main id="app"></main><script>(' + labApi.toString() + ')(' +
+    safeJson({statusText: STATUS_TEXT, data: CLINIC_DATA}) + ');(' + clinicDemo.toString() + ')(' + safeJson(n) + ');<\/script></body></html>';
+}
+/** The live demo stage used by a lesson diagram: the app frame plus "try it" controls. Steps send their actions with stage.send. */
+function demoStage() {
+  const n = nonce();
+  const frame = sandboxFrame('dg-live-frame', 'Finished app demo: try it');
+  let ready = false, pending = null;
+  const stage = h('div', {class: 'dg-live'});
+  const post = acts => frame.contentWindow && frame.contentWindow.postMessage({tour: acts}, '*');
+  stage.send = acts => { if (ready) post(acts); else pending = acts; };
+  bus.set(n, {get win() { return frame.contentWindow; }, fn: d => {
+    if (d.ready) { ready = true; if (pending) post(pending); pending = null; }
+    if (d.user && stage.dgPause) stage.dgPause();
+  }});
+  const tryIt = (label, acts, title) => h('button', {type: 'button', class: 'ghost sm', title, onclick: () => { if (stage.dgPause) stage.dgPause(); post(acts); }}, label);
+  stage.append(
+    h('div', {class: 'dg-live-bar'}, h('span', {class: 'muted small'}, 'Try it yourself:'),
+      tryIt('↺ Start over', [['reset']], 'Stop the tour and clear the app'),
+      tryIt('🐢 Slow network', [['api', {delay: 2500}]], 'Every reply now takes 2.5 seconds'),
+      tryIt('⚠ Server error', [['api', {fail: 1}]], 'The next request fails with 500'),
+      tryIt('🤖 AI busy', [['api', {aiFail: 1}]], 'The next AI suggestion fails with 503')),
+    frame);
+  frame.srcdoc = demoPage(n);
+  return stage;
+}
 const SERVER_CSS = 'body{font:14px/1.45 system-ui,sans-serif;margin:0;padding:12px;background:#fafafa;color:#18181b}' +
   '#tester{display:grid;gap:8px;max-width:640px}.t-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}' +
   '.t-on{color:#15803d;font-size:12px}.t-on:before{content:"● "}.t-off{color:#b45309;font-size:12px}.t-off:before{content:"○ "}' +
@@ -1394,6 +1564,24 @@ const DIAGRAMS = {
       stage.querySelector('.dg-mw-code').textContent = st.code;
     },
   },
+  'clinic-app': {
+    title: 'See what you will build: the Clinic Booking App',
+    live: true,
+    build: () => demoStage(),
+    steps: [
+      {text: 'This is the finished app you will build in 8.4: one screen for the front desk of a barangay health center. Watch the tour, or click inside the app at any time to try it yourself.', act: [['reset'], ['ring', '#app']]},
+      {text: '**R1 Search:** the nurse types "ana". The app waits until the typing stops, asks the server once, and lists the 3 matching patients.', act: [['reset'], ['api', {delay: 600}], ['ring', '#search'], ['wait', 700], ['type', 'ana', 320], ['until', '#results .patient'], ['ring', '#results']]},
+      {text: '**R2 Select:** clicking a patient shows who you are booking for, then loads the free consultation slots.', act: [['reset'], ['api', {delay: 40}], ['type', 'ana', 1], ['until', '#results .patient'], ['api', {delay: 700}], ['ring', '#results .patient'], ['wait', 1400], ['click', '#results .patient'], ['ring', '#selected'], ['until', '#slots .book'], ['ring', '#slots']]},
+      {text: '**R3 Book, instantly:** the slot turns green the moment the nurse taps Book. The request goes to the server, and the message confirms it when the server answers.', act: [['slots'], ['api', {delay: 1600}], ['ring', '#slots .slot'], ['wait', 1200], ['click', '#slots .slot .book'], ['ring', '#slots .slot.mine'], ['until', '#notice:not(:empty)'], ['ring', '#notice']]},
+      {text: '**R4 Stay truthful:** this time someone else booked 9:30 AM a moment earlier. The server says no, so the app undoes the green slot, explains why, and reloads the free slots.', act: [['slots'], ['api', {delay: 1400, take: 2}], ['ring', '#slots .slot:nth-child(2)'], ['wait', 1200], ['click', '#slots .slot:nth-child(2) .book'], ['wait', 300], ['ring', '#slots .slot.mine'], ['until', '#err:not(:empty)'], ['ring', ['#err', '#slots']]]},
+      {text: '**R5 AI suggestion:** Suggest a time asks the AI route on your own server. It shows the time, the reason and a label: confirm with the patient. It never books by itself; the nurse decides.', act: [['slots'], ['ring', '#suggest'], ['wait', 1200], ['click', '#suggest'], ['until', '#suggestion:not(:empty)'], ['ring', '#suggestion']]},
+      {text: '**R6 Keys stay on the server:** when the AI service is busy, the app shows a friendly message, and booking still works. The browser only ever calls `/api/suggest`.', act: [['slots'], ['api', {aiFail: 1}], ['ring', '#suggest'], ['wait', 900], ['click', '#suggest'], ['until', '#err:not(:empty)'], ['ring', '#err'], ['wait', 2200], ['click', '#slots .slot .book'], ['until', '#notice:not(:empty)'], ['ring', '#notice']]},
+      {text: '**R7 No double clicks:** while a request is on its way, its buttons are disabled, so an impatient double tap cannot book twice.', act: [['slots'], ['api', {delay: 3500}], ['ring', '#slots .slot:nth-child(3)'], ['wait', 1000], ['click', '#slots .slot:nth-child(3) .book'], ['ring', '#slots']]},
+      {text: '**R8 Production polish:** every clickable thing is a real button, so the whole app works with the keyboard alone, and messages are read out by screen readers.', act: [['slots'], ['kb', '#search'], ['wait', 1300], ['kb', '#results .patient'], ['wait', 1300], ['kb', '#slots .slot .book'], ['wait', 1300], ['kb', '#suggest']]},
+      {text: 'Your turn. Click inside the app to try it, or use the buttons above it to make the network slow or the server fail. Then open Let\'s Practice and build it yourself in React.', act: [['reset'], ['ring', null]]},
+    ],
+    apply(stage, st) { stage.send(st.act); },
+  },
   'three-tier': {
     title: 'Where each part of a web system lives',
     build() {
@@ -1671,6 +1859,7 @@ function diagram(name, big) {
     label();
   };
   const ctl = {pause, big, playing: () => Boolean(timer), run: f => run(f), wants: () => !userPaused && !reduceMotion() && !(started && last())};
+  stage.dgPause = () => { if (timer) { userPaused = true; pause(); } };   // live demos: the student took over
   prev.onclick = () => { userPaused = true; pause(); show(i - 1); label(); };
   next.onclick = () => { userPaused = true; pause(); show(i + 1); label(); };
   toggle.onclick = () => { if (timer) { userPaused = true; pause(); } else { userPaused = false; run(false); } };
@@ -2311,7 +2500,8 @@ async function studentLab(labId, teacherPreview, startStep) {
       h('span', {class: 'row'}, compBadge(lab.component), pill(st), assignment ? h('span', {class: 'muted small'}, assignment.open ? fmtDue(assignment.due) : 'Closed') : null)),
     h('header', {class: 'pagehead tight'}, h('h1', {}, lab.subtitle)),
     h('div', {class: 'row spread stepbar'}, layoutRoot, h('div', {class: 'row'}, tasksBtn, lessonBtn,
-      video ? h('button', {type: 'button', class: 'demo-btn', onclick: () => openDialog('Demonstration · ' + lab.subtitle, videoFrame(video), true)}, icon('play'), 'Watch demo') : null)));
+      video ? h('button', {type: 'button', class: 'demo-btn', onclick: () => openDialog('Demonstration · ' + lab.subtitle, videoFrame(video), true)}, icon('play'), 'Watch demo')
+        : lab.tour ? h('button', {type: 'button', class: 'demo-btn', onclick: () => openDialog(DIAGRAMS[lab.tour].title, diagram(lab.tour, true), true)}, icon('play'), 'Watch demo') : null)));
   // the title and step tabs stay put while the lesson or activity scrolls under them
   if ('ResizeObserver' in window) new ResizeObserver(() => document.documentElement.style.setProperty('--labhead', labHead.offsetHeight + 'px')).observe(labHead);
   view(labHead, notices, body);
