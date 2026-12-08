@@ -122,6 +122,13 @@ test('lab catalog is well formed', () => {
       }
       continue;
     }
+    if (lab.type === 'reading') {
+      assert.equal(lab.component, 'lesson', lab.id + ': readings are module Lessons');
+      assert.ok(lab.lesson.length >= 5, lab.id + ': a Lesson needs real content');
+      for (const sc of lab.selfcheck || []) assert.ok(sc.why && sc.choices[sc.answer] != null, lab.id + ': self-check needs an answer and a why');
+      for (const sct of lab.lesson) if (sct.visual) assert.ok(sct.caption, lab.id + ': every Lesson diagram needs a caption');
+      continue;
+    }
     assert.equal(lab.type, 'code');
     assert.ok(lab.reflection);
     assert.ok(lab.files.every(f => ['html', 'css', 'js'].includes(f)));
@@ -285,4 +292,12 @@ test('the generated checker and runtimes are valid JavaScript', () => {
     assert.ok(a > 0, name + ' missing');
     new Function('return ' + s.slice(a, s.indexOf('\n}\n', a) + 2));
   }
+});
+
+test('a Lesson is ungraded: marking it read never enters the grade', () => {
+  const lesson = app.LABS_.find(l => l.component === 'lesson');
+  assert.ok(lesson, 'no Lesson yet');
+  const g = app.computeGrades_([lesson], [{labId: lesson.id, open: true, due: '2026-01-01'}], [], 0, 0, '2026-12-08');
+  assert.equal(g.final, null);
+  assert.deepEqual(app.cleanWork_(lesson, {}, true).answers, '');
 });

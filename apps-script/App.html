@@ -106,7 +106,7 @@ function view(...nodes) { $('#app').replaceChildren(...nodes.flat(9).filter(n =>
 /** `code` and **bold** inside plain text, never HTML. */
 const rich = text => String(text || '').split('`').map((part, i) => i % 2 ? h('code', {}, part)
   : part.split('**').map((p, j) => j % 2 ? h('strong', {}, p) : p));
-const STATUS = {none: 'Not started', draft: 'In progress', submitted: 'Submitted', returned: 'Returned', graded: 'Graded'};
+const STATUS = {none: 'Not started', draft: 'In progress', submitted: 'Submitted', returned: 'Returned', graded: 'Graded', read: 'Read'};
 const pill = (status, label) => h('span', {class: 'pill ' + status}, label || STATUS[status] || status);
 const fmtPct = v => v == null ? '—' : (Math.round(v * 10) / 10) + '%';
 function fmtDate(iso) {
@@ -1220,6 +1220,97 @@ const DIAGRAMS = {
       });
     },
   },
+  'three-tier': {
+    title: 'Where each part of a web system lives',
+    build() {
+      const col = (k, name, where, items) => h('div', {class: 'dg-tt-col', 'data-k': k}, h('b', {}, name), h('small', {}, where), h('ul', {}, items.map(t => h('li', {}, t))));
+      const link = (k, label) => h('div', {class: 'dg-tt-link', 'data-k': k}, h('span', {}, '⇄'), h('small', {}, label));
+      return h('div', {class: 'dg-tt'},
+        h('div', {class: 'dg-tt-row'}, col('ui', 'Front end · React', 'runs in the patient\'s browser', ['screens and buttons', 'UI state (loading, error)', 'anyone can read this code']),
+          link('http', 'HTTP + JSON'), col('api', 'Back end · REST API', 'runs on your server', ['rules: who may do what', 'validation', 'secrets from .env']),
+          link('sql', 'SQL'), col('db', 'Database', 'runs on your server', ['patients, slots, bookings', 'the single source of truth'])),
+        h('pre', {class: 'dg-mw-code'}));
+    },
+    steps: [
+      {text: 'A web system has three parts. The patient only ever touches the **front end**: the React app that runs in their browser.', on: ['ui'], code: 'https://clinic.example.ph/book\n→ the browser downloads index.html + the React code'},
+      {text: 'To get data, React sends an **HTTP request** to the API and gets **JSON** back. This agreement (URLs, methods, JSON shapes) is the **API contract**.', on: ['ui', 'http', 'api'], code: 'GET /api/slots\n← 200 OK  [{"id": 1, "time": "8:00 AM", …}]'},
+      {text: 'The API checks the rules and asks the **database** with SQL. The browser never talks to the database directly.', on: ['api', 'sql', 'db'], code: 'SELECT id, time, doctor FROM slots WHERE booked = 0'},
+      {text: 'Rows come back, the API turns them into JSON, and React draws the list. Every data screen you build follows this same loop.', on: ['ui', 'http', 'api', 'sql', 'db'], code: 'rows → JSON → fetch → setSlots → re-render'},
+      {text: 'So: the UI and its state live in the browser, where **anyone can read them**. Rules, secrets and data stay on the **server**.', on: ['api', 'db'], warn: 'ui', code: '// browser: public      server: private\n// never put passwords or API keys in React code'},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('[data-k]').forEach(b => { b.classList.toggle('on', st.on.includes(b.dataset.k)); b.classList.toggle('warn', st.warn === b.dataset.k); });
+      stage.querySelector('.dg-mw-code').textContent = st.code;
+    },
+  },
+  'ui-states': {
+    title: 'Every data screen has four states',
+    build() {
+      const card = (k, label, body) => h('div', {class: 'dg-us-card', 'data-k': k}, h('small', {}, label), h('div', {class: 'dg-us-screen'}, h('b', {}, 'Free slots'), body));
+      return h('div', {class: 'dg-us'},
+        h('div', {class: 'dg-us-row'},
+          card('loading', 'Loading', [h('i', {class: 'dg-us-spin', 'aria-hidden': 'true'}), h('p', {}, 'Loading slots…')]),
+          card('empty', 'Empty', [h('p', {}, 'No free slots today.'), h('p', {class: 'dim'}, 'Try tomorrow.')]),
+          card('error', 'Error', [h('p', {class: 'bad'}, 'Could not load the slots.'), h('span', {class: 'dg-us-btn'}, 'Retry')]),
+          card('ok', 'Success', [h('p', {}, '8:00 AM · Dr. Santos'), h('p', {}, '9:30 AM · Dr. Cruz')])),
+        h('pre', {class: 'dg-mw-code'}));
+    },
+    steps: [
+      {text: '**Loading**: the request is on its way. Show that something is happening, or users think the app is broken and tap again.', k: 'loading', code: '{loading && <p>Loading slots…</p>}'},
+      {text: '**Empty**: the request worked, but there is nothing to show. Say so in plain words; a blank screen looks like a bug.', k: 'empty', code: "{!loading && !error && slots.length === 0 &&\n  <p>No free slots today.</p>}"},
+      {text: '**Error**: the network or the server failed. Say what happened in plain words and offer a way out, such as **Retry**.', k: 'error', code: "{error && <p>{error} <button onClick={load}>Retry</button></p>}"},
+      {text: '**Success**: draw the data. Only this state is what most beginners build; real apps handle all four.', k: 'ok', code: '{slots.map(s => <li key={s.id}>{s.time} · {s.doctor}</li>)}'},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-us-card').forEach(c => { c.classList.toggle('on', c.dataset.k === st.k); c.classList.toggle('dim', c.dataset.k !== st.k); });
+      stage.querySelector('.dg-mw-code').textContent = st.code;
+    },
+  },
+  'cors-check': {
+    title: 'How CORS works',
+    build() {
+      const box = (k, name, note) => h('div', {class: 'dg-mw-b', 'data-k': k}, name, h('small', {}, note));
+      return h('div', {class: 'dg-fx'},
+        h('div', {class: 'dg-mw-row'}, box('page', 'React page', 'origin http://localhost:5173'), h('span', {class: 'dg-mw-arrow', 'aria-hidden': 'true'}, '⇄'),
+          box('gate', 'CORS check', 'done by the browser'), h('span', {class: 'dg-mw-arrow', 'aria-hidden': 'true'}, '⇄'), box('api', 'Express API', 'origin http://localhost:3000')),
+        h('pre', {class: 'dg-mw-code'}));
+    },
+    steps: [
+      {text: 'An **origin** is scheme + host + port. Your React dev server (port 5173) and your API (port 3000) are **different origins**, even on the same laptop.', on: ['page', 'api'], code: 'http://localhost:5173   ≠   http://localhost:3000'},
+      {text: 'React calls the API. The request **reaches the server and the route runs**. The reply has no permission header.', on: ['page', 'api'], code: 'GET /api/slots\nOrigin: http://localhost:5173\n\n← 200 OK   (no Access-Control-Allow-Origin)'},
+      {text: 'The **browser** blocks your JavaScript from reading that reply. The Console shows a CORS error. It is not a bug in your React code.', on: ['gate'], stop: 'gate', code: "Access to fetch at 'http://localhost:3000/api/slots' from origin\n'http://localhost:5173' has been blocked by CORS policy"},
+      {text: 'The fix is on the **server**: allow your front end\'s origin. The `cors` package adds the header to every reply.', on: ['api', 'gate', 'page'], code: "const cors = require('cors');\napp.use(cors({origin: 'http://localhost:5173'}));\n\n← Access-Control-Allow-Origin: http://localhost:5173"},
+      {text: 'For a JSON `POST`, the browser first sends a **preflight** `OPTIONS` request to ask permission. The `cors` package answers it for you.', on: ['gate', 'api'], code: 'OPTIONS /api/bookings\nAccess-Control-Request-Method: POST\nAccess-Control-Request-Headers: content-type'},
+      {text: 'CORS protects **users\' browsers**, not your API: Postman and scripts ignore it. Your API still needs login checks and validation.', on: ['api'], code: "// never: app.use(cors({origin: '*'})) on an API that uses cookies\n// list only the origins you trust"},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-mw-b').forEach(b => { b.classList.toggle('on', st.on.includes(b.dataset.k)); b.classList.toggle('stop', st.stop === b.dataset.k); });
+      stage.querySelector('.dg-mw-code').textContent = st.code;
+    },
+  },
+  'key-proxy': {
+    title: 'Keep API keys on the server',
+    build() {
+      const box = (k, name, note) => h('div', {class: 'dg-mw-b', 'data-k': k}, name, h('small', {}, note));
+      const arr = () => h('span', {class: 'dg-mw-arrow', 'aria-hidden': 'true'}, '→');
+      return h('div', {class: 'dg-fx'},
+        h('div', {class: 'dg-kp-row', 'data-k': 'bad'}, h('span', {class: 'dg-kp-tag bad'}, 'Unsafe'), box('b-ui', 'React app', 'key inside the code'), arr(), box('b-ai', 'AI provider', 'bills your account')),
+        h('div', {class: 'dg-kp-row', 'data-k': 'good'}, h('span', {class: 'dg-kp-tag good'}, 'Safe'), box('g-ui', 'React app', 'sends only the notes'), arr(),
+          box('g-api', 'Your server', 'POST /api/summarize'), arr(), box('g-ai', 'AI provider', 'key from .env')),
+        h('pre', {class: 'dg-mw-code'}));
+    },
+    steps: [
+      {text: 'Unsafe: the key is in the React code. Every visitor downloads that code, and DevTools shows the key. Anyone can copy it and spend your money.', on: ['b-ui', 'b-ai'], stop: 'b-ui', row: 'bad', code: "// React (public!)\nfetch(AI_URL, {headers: {Authorization: 'Bearer sk-live-8f2c…'}})"},
+      {text: 'Safe: the browser sends the notes to **your own server**, the same way it calls any of your API routes.', on: ['g-ui', 'g-api'], row: 'good', code: "// React\nfetch('/api/summarize', {method: 'POST', headers: {'Content-Type': 'application/json'},\n  body: JSON.stringify({notes})})"},
+      {text: 'Your server checks the input, adds the key from `.env` and calls the AI provider. The key never leaves the server.', on: ['g-api', 'g-ai'], row: 'good', code: "// server.js\nconst r = await fetch(process.env.AI_API_URL, {method: 'POST',\n  headers: {Authorization: 'Bearer ' + process.env.AI_API_KEY, …}, …});"},
+      {text: 'The reply goes back the same way. Your server sends only what the page needs, and can also limit how often each user may call it.', on: ['g-ui', 'g-api', 'g-ai'], row: 'good', code: "res.json({summary: data.text, label: 'AI draft - check against the patient record'});"},
+    ],
+    apply(stage, st) {
+      stage.querySelectorAll('.dg-mw-b').forEach(b => { b.classList.toggle('on', st.on.includes(b.dataset.k)); b.classList.toggle('stop', st.stop === b.dataset.k); });
+      stage.querySelectorAll('.dg-kp-row').forEach(r => r.classList.toggle('dim', r.dataset.k !== st.row));
+      stage.querySelector('.dg-mw-code').textContent = st.code;
+    },
+  },
   'fetch-roundtrip': {
     title: 'One fetch, from click to screen',
     build() {
@@ -1371,8 +1462,92 @@ function lessonPanel(lab, video) {
     video ? h('section', {class: 'lesson-video'}, h('h3', {}, 'Demonstration video'), videoFrame(video),
       h('p', {class: 'small muted'}, 'Narrated, with on-screen steps. Turn on sound, or follow the captions.')) : null,
     lab.objectives && lab.objectives.length ? [h('h3', {}, 'Objectives'), h('ul', {}, lab.objectives.map(o => h('li', {}, rich(o))))] : null,
-    (lab.lesson || []).map(s => h('section', {}, h('h3', {}, s.h), h('p', {}, rich(s.p)),
-      s.visual ? diagram(s.visual) : null, s.code ? h('pre', {}, s.code) : null)));
+    (lab.lesson || []).map(s => h('section', {}, h('h3', {}, s.h), lessonBody(s))));
+}
+/** One lesson section's body: text, bullet points, a table, a diagram or code (each with an optional caption), a callout. */
+const NOTE_LABEL = {industry: 'In the industry', tip: 'Tip', warn: 'Watch out', ph: 'Here in the Philippines', try: 'Try it'};
+function lessonBody(s) {
+  const cap = t => t ? h('p', {class: 'l-caption'}, rich(t)) : null;
+  return [
+    s.p ? h('p', {}, rich(s.p)) : null,
+    s.points ? h('ul', {class: 'l-points'}, s.points.map(p => h('li', {}, rich(p)))) : null,
+    s.table ? h('div', {class: 'tablewrap l-table'}, h('table', {},
+      h('thead', {}, h('tr', {}, s.table.head.map(c => h('th', {}, rich(c))))),
+      h('tbody', {}, s.table.rows.map(r => h('tr', {}, r.map(c => h('td', {}, rich(c)))))))) : null,
+    s.table ? cap(s.table.caption) : null,
+    s.visual ? [diagram(s.visual), cap(s.caption)] : null,
+    s.code ? [h('pre', {}, s.code), cap(s.codeCaption)] : null,
+    s.after ? h('p', {}, rich(s.after)) : null,
+    s.note ? h('aside', {class: 'l-note ' + (s.note.k || 'tip')}, h('strong', {}, NOTE_LABEL[s.note.k] || 'Note'), h('div', {}, rich(s.note.t))) : null,
+  ];
+}
+/** Ungraded self-check: pick an answer, see right away whether it is right and why. Picks stay on this device. */
+function selfCheck(lab) {
+  const key = 'selfcheck:' + lab.id;
+  let picks = {};
+  try { picks = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) { /* storage unavailable */ }
+  const score = h('p', {class: 'muted small', 'aria-live': 'polite'});
+  const redraw = () => {
+    const done = lab.selfcheck.filter((q, i) => picks[i] != null);
+    score.textContent = done.length ? done.filter(q => picks[lab.selfcheck.indexOf(q)] === q.answer).length + ' of ' + lab.selfcheck.length + ' right on the first try or after a retry. This is practice only: it does not count toward your grade.' : 'Practice only: it does not count toward your grade.';
+  };
+  const cards = lab.selfcheck.map((q, i) => {
+    const fb = h('div', {class: 'sc-fb', 'aria-live': 'polite'});
+    const btns = q.choices.map((c, j) => h('button', {type: 'button', class: 'sc-choice', onclick: () => { picks[i] = j; try { localStorage.setItem(key, JSON.stringify(picks)); } catch (e) { /* ignore */ } paint(); redraw(); }},
+      h('b', {}, 'abcd'[j]), h('span', {}, rich(c))));
+    function paint() {
+      const p = picks[i];
+      btns.forEach((b, j) => { b.classList.toggle('right', p != null && j === q.answer && p === j); b.classList.toggle('wrong', p === j && j !== q.answer); });
+      fb.replaceChildren(...(p == null ? [] : [h('strong', {}, p === q.answer ? 'Correct. ' : 'Not quite. Try another answer. '), ...(p === q.answer ? [rich(q.why)].flat(9) : [])]));
+      fb.className = 'sc-fb' + (p == null ? '' : p === q.answer ? ' ok' : ' no');
+    }
+    paint();
+    return h('div', {class: 'sc-q'}, h('p', {}, h('b', {}, (i + 1) + '. '), rich(q.q)), h('div', {class: 'sc-choices'}, btns), fb);
+  });
+  redraw();
+  return h('div', {class: 'selfcheck'}, cards, score);
+}
+/** A module Lesson (component 'lesson', type 'reading'): one long reading page, ungraded; students mark it as read. */
+function readingPage(lab, sub, assignment, preview, teacherPreview) {
+  const st = sub ? sub.status : 'none';
+  const short = lab.subtitle.split(/\s*·\s*/)[0];
+  const stPill = h('span', {}, pill(st));
+  const canMark = !preview && st !== 'read' && Boolean(assignment && assignment.open);
+  const markBtn = () => {
+    const b = h('button', {type: 'button', class: 'start-btn', disabled: !canMark}, st === 'read' ? '✓ Read' : 'Mark as read');
+    b.onclick = async () => {
+      document.querySelectorAll('.mark-read').forEach(x => { x.disabled = true; x.textContent = 'Saving…'; });
+      try {
+        await api('submitLab', lab.id, {});
+        LAB_CACHE.delete(lab.id);
+        document.querySelectorAll('.mark-read').forEach(x => { x.textContent = '✓ Read'; });
+        stPill.replaceChildren(pill('read'));
+        toast('Marked as read. On to the practice!');
+        boot = await api('getBootstrap');
+      } catch (e) {
+        toast(errMsg(e), true);
+        document.querySelectorAll('.mark-read').forEach(x => { x.disabled = false; x.textContent = 'Mark as read'; });
+      }
+    };
+    b.classList.add('mark-read');
+    return b;
+  };
+  const practice = (boot.labs || []).filter(l => l.subject === lab.subject && l.module === lab.module && l.id !== lab.id);
+  const [toc, article] = lessonArticle(lab, null);
+  document.body.classList.add('focus');
+  view(h('div', {class: 'labhead'},
+      h('div', {class: 'row spread'}, h('div', {class: 'row'}, crumbs(teacherPreview
+          ? [['Modules', () => route('mods')], ['Module ' + lab.module, () => route('mods')], [short]]
+          : [['My course', () => route('course')], ['Module ' + lab.module, () => go(() => studentModule(lab.module))], [short]])),
+        h('span', {class: 'row'}, compBadge(lab.component), stPill)),
+      h('header', {class: 'pagehead tight'}, h('h1', {}, lab.subtitle))),
+    preview ? h('div', {class: 'notice'}, 'Preview. Marking as read is for students.') : null,
+    h('div', {class: 'learn'}, h('nav', {class: 'toc-side', 'aria-label': 'Lesson sections'}, h('strong', {}, 'On this page'), toc, markBtn()),
+      h('article', {class: 'reading'}, article,
+        h('div', {class: 'reading-end'}, h('div', {},
+          h('p', {class: 'muted', style: 'margin:0 0 8px'}, 'Done reading? Mark it, then practise:'),
+          h('div', {class: 'row'}, practice.map(l => h('button', {type: 'button', class: 'ghost', onclick: () => go(() => studentLab(l.id, teacherPreview))}, l.subtitle.split(/\s*·\s*/)[0])))),
+          markBtn()))));
 }
 const FILE_NAMES = {html: 'index.html', css: 'style.css', js: 'script.js'};
 const fileName = (lab, f) => lab.server && f === 'js' ? 'server.js' : FILE_NAMES[f];
@@ -1636,7 +1811,7 @@ function studentCourse() {
   const resume = labs.filter(l => l.sub && (l.sub.status === 'draft' || l.sub.status === 'returned') && l.assignment && l.assignment.open)[0];
   const toc = c.modules.map(m => {
     const mine = labs.filter(l => l.module === m.n);
-    const done = mine.filter(l => l.sub && (l.sub.status === 'submitted' || l.sub.status === 'graded')).length;
+    const done = mine.filter(l => l.sub && (l.sub.status === 'submitted' || l.sub.status === 'graded' || l.sub.status === 'read')).length;
     return h('li', {class: 'toc-mod' + (mine.length ? '' : ' locked')},
       h('button', {type: 'button', class: 'toc-row', onclick: () => go(() => studentModule(m.n))},
         h('span', {class: 'toc-n'}, String(m.n).padStart(2, '0')), h('span', {class: 'toc-title'}, m.title), h('span', {class: 'leader'}),
@@ -1701,6 +1876,7 @@ async function studentLab(labId, teacherPreview, startStep) {
   const {lab, sub, assignment, video, marks} = data;
   const preview = data.preview && !boot.user.preview;   // the teacher's student view behaves like a real student
   const editable = data.editable;
+  if (lab.type === 'reading') return readingPage(lab, sub, assignment, preview || Boolean(boot.user.preview), teacherPreview);
   const isForm = lab.type === 'form';
   if (!preview) presence.lab(lab.id);
   const storeKey = 'lab:' + boot.user.email + ':' + lab.id;
@@ -1894,8 +2070,11 @@ function lessonArticle(lab, video) {
   if (video) parts.push(['Demonstration video', h('section', {class: 'lesson-video'}, h('h2', {}, 'Demonstration video'), videoFrame(video),
     h('p', {class: 'small muted'}, 'Narrated, with on-screen steps. Turn on sound, or follow the captions.'))]);
   if (lab.objectives && lab.objectives.length) parts.push(['Objectives', h('section', {}, h('h2', {}, 'Objectives'), h('ul', {}, lab.objectives.map(o => h('li', {}, rich(o)))))]);
-  (lab.lesson || []).forEach(sct => parts.push([sct.h, h('section', {}, h('h2', {}, sct.h), h('p', {}, rich(sct.p)),
-    sct.visual ? diagram(sct.visual) : null, sct.code ? h('pre', {}, sct.code) : null)]));
+  (lab.lesson || []).forEach(sct => parts.push([sct.h, h('section', {}, h('h2', {}, sct.h), lessonBody(sct))]));
+  if (lab.terms && lab.terms.length) parts.push(['Key terms', h('section', {}, h('h2', {}, 'Key terms'),
+    h('dl', {class: 'l-terms'}, lab.terms.map(([t, d]) => [h('dt', {}, rich(t)), h('dd', {}, rich(d))])))]);
+  if (lab.selfcheck && lab.selfcheck.length) parts.push(['Check yourself', h('section', {}, h('h2', {}, 'Check yourself'), selfCheck(lab))]);
+  if (lab.summary && lab.summary.length) parts.push(['Remember', h('section', {}, h('h2', {}, 'Remember'), h('ul', {class: 'l-points'}, lab.summary.map(p => h('li', {}, rich(p)))))]);
   if (lab.tasks && lab.tasks.length) parts.push(['What you will do', h('section', {}, h('h2', {}, 'What you will do'),
     h('ol', {class: 'task-preview'}, lab.tasks.map(t => h('li', {}, rich(t.text)))))]);
   const links = parts.map(([title, el], i) => h('button', {type: 'button', class: 'toc-link', onclick: () => el.scrollIntoView({behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start'})}, title));
@@ -1983,8 +2162,9 @@ async function teacherSubs() {
   const {students, assignment} = data;
   const count = s => students.filter(x => x.status === s).length;
   const withWork = students.filter(s => s.status !== 'none');
+  const isLesson = (boot.labs.find(l => l.id === T.labId) || {}).component === 'lesson';
   out.replaceChildren(
-    h('div', {class: 'stats'}, [['Submitted', count('submitted')], ['Graded', count('graded')], ['In progress', count('draft') + count('returned')], ['Not started', count('none')]]
+    h('div', {class: 'stats'}, (isLesson ? [['Read', count('read')], ['Not yet', students.length - count('read')]] : [['Submitted', count('submitted')], ['Graded', count('graded')], ['In progress', count('draft') + count('returned')], ['Not started', count('none')]])
       .map(([k, v]) => h('div', {class: 'stat'}, h('span', {}, k), h('strong', {}, v)))),
     h('p', {}, assignment ? (assignment.open ? 'Open · ' + fmtDue(assignment.due) : 'Closed') : 'Not opened yet (see Modules).'),
     h('div', {class: 'tablewrap'}, h('table', {},
@@ -1994,7 +2174,7 @@ async function teacherSubs() {
         h('td', {}, pill(s.status), s.autoGraded ? [' ', pill('auto', 'Auto · spot-check')] : null, s.late ? [' ', pill('late', 'Late')] : null),
         h('td', {}, s.auto == null ? '' : s.auto + '%'), h('td', {}, fmtDate(s.submittedAt)),
         h('td', {}, s.grade == null ? '' : s.grade),
-        h('td', {}, s.status === 'none' ? '' : h('button', {type: 'button', onclick: () => teacherReview(s.email, withWork, () => go(teacherSubs))},
+        h('td', {}, s.status === 'none' || isLesson ? '' : h('button', {type: 'button', onclick: () => teacherReview(s.email, withWork, () => go(teacherSubs))},
           s.status === 'submitted' ? 'Grade' : s.autoGraded ? 'Review' : 'Open'))))))));
 }
 

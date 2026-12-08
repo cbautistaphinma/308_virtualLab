@@ -499,6 +499,7 @@ function cleanWork_(lab, data, submit) {
     return value;
   };
   const work = {html: '', css: '', answers: '', reflection: text(data.reflection, LIMITS_.reflection, 'the reflection'), auto: ''};
+  if (lab.type === 'reading') return work;   // a Lesson: ungraded, submitting only marks it as read
   if (lab.type === 'form') {
     const answers = Array.isArray(data.answers) ? data.answers : [];
     const clean = lab.items.map((item, i) => {
@@ -552,7 +553,7 @@ function saveWork_(labId, data, submit) {
     if (!row[S_.status]) row[S_.status] = 'draft';
     ['html', 'css', 'answers', 'reflection', 'auto'].forEach(k => { row[S_[k]] = work[k]; });
     row[S_.saved] = now;
-    if (submit) { row[S_.status] = 'submitted'; row[S_.submitted] = now; }
+    if (submit) { row[S_.status] = lab.type === 'reading' ? 'read' : 'submitted'; row[S_.submitted] = now; }
     if (graded) applyGrade_(row, graded, now);
     return row;
   };
