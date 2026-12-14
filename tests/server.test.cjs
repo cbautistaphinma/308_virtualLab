@@ -349,15 +349,15 @@ test('references are https links with a title', () => {
   for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) assert.ok((app.LABS_.find(l => l.id === 'ite308-m' + n + '-lesson').refs || []).length >= 5, 'Module ' + n + ' Lesson needs references');
 });
 
-test('slides: hidden until the teacher turns them on, and notes never reach students', () => {
+test('slides: hidden until the teacher turns them on, and the script and notes never reach students', () => {
   const teacher = {role: 'teacher'}, student = {role: 'student', subjects: ['ITE 308']};
   const on = app.slidesFrom_([['ITE 308', 1, true, '']]), off = app.slidesFrom_([['ITE 308', 1, false, '']]);
-  assert.ok(app.deckFor_(teacher, 'ITE 308', 1, {}).every(s => s.notes), 'every slide has teacher notes');
+  assert.ok(app.deckFor_(teacher, 'ITE 308', 1, {}).every(s => s.notes && s.say), 'every slide has a script and tips');
   assert.throws(() => app.deckFor_(student, 'ITE 308', 1, {}), /not opened/);
   assert.throws(() => app.deckFor_(student, 'ITE 308', 1, off), /not opened/);
   assert.throws(() => app.deckFor_({role: 'student', subjects: ['ITE 400']}, 'ITE 308', 1, on), /not enrolled/);
   const deck = app.deckFor_(student, 'ITE 308', 1, on);
-  assert.ok(deck.length && deck.every(s => !('notes' in s)));
+  assert.ok(deck.length && deck.every(s => !('notes' in s) && !('say' in s)));
   assert.ok(app.SLIDES_['ITE 308'][1][0].notes, 'the catalog itself keeps its notes');
   assert.throws(() => app.deckFor_(teacher, 'ITE 308', 14, on), /no slides/);
 });

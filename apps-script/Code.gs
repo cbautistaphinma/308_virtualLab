@@ -273,14 +273,14 @@ function slidesFrom_(rows) {
 
 function slidesOn_() { return book_().getSheetByName(TABLES_.slides[0]) ? slidesFrom_(rows_('slides')) : {}; }
 
-/** The deck this user may see: teachers get everything; students only a deck that is on, without the notes. */
+/** The deck this user may see: teachers get everything; students only a deck that is on, without the script and notes. */
 function deckFor_(user, subject, moduleNo, on) {
   const deck = deck_(subject, moduleNo);
   if (!deck.length) throw new Error('This module has no slides yet.');
   if (user.role === 'teacher') return deck;
   if (user.subjects.indexOf(subject) < 0) throw new Error('You are not enrolled in ' + subject + '.');
   if (!on[subject + '|' + moduleNo]) throw new Error('Your instructor has not opened these slides.');
-  return deck.map(s => { const copy = Object.assign({}, s); delete copy.notes; return copy; });
+  return deck.map(s => { const copy = Object.assign({}, s); delete copy.notes; delete copy.say; return copy; });
 }
 
 function getSlides(subject, moduleNo) {

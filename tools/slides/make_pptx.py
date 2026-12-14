@@ -141,7 +141,7 @@ def build(data, path):
             if s.get('tip'):
                 rect(slide, 72, 606, 1136, 2, BLUE)
                 box(slide, 72, 622, 1136, 70, [s['tip']], 19)
-        notes = s.get('notes', '')
+        notes = 'SCRIPT\n' + s['say'] + '\n\nTIPS\n' + s['notes']
         if kind == 'ask':
             answer = 'ABCD'[s['answer']] + '. ' if s.get('choices') else ''
             notes = 'ANSWER: ' + answer + s['why'] + '\n\n' + notes

@@ -1934,20 +1934,42 @@ function slideBody(s, info) {
     s.visual ? h('div', {class: 'sl-visual'}, diagram(s.visual, 'slide')) : null,
     s.tip ? h('p', {class: 'sl-tip'}, rich(s.tip)) : null);
 }
-/** The deck player: arrows, clicker (Page Up/Down), Home/End, F for full screen, N for notes (teacher only). */
+/** The deck player: arrows, clicker (Page Up/Down), Home/End, F for full screen, N for the presenter script (teacher only). */
 function deckPlayer(slides, info) {
   let i = 0, notesOn = false;
   const canvas = h('div', {class: 'deck-canvas'});
   const stage = h('div', {class: 'deck-stage'}, canvas);
   const count = h('span', {class: 'deck-count', 'aria-live': 'polite'});
   const bar = h('i');
-  const notes = info.notes ? h('aside', {class: 'deck-notes', 'aria-label': 'Speaker notes'}) : null;
+  const notes = info.notes ? h('aside', {class: 'deck-notes', 'aria-label': 'Presenter script'}) : null;
   const btn = (label, text, fn) => h('button', {type: 'button', class: 'ghost sm', title: label, 'aria-label': label, onclick: fn}, text);
   const prev = btn('Previous slide', '‹ Back', () => show(i - 1)), next = btn('Next slide', 'Next ›', () => show(i + 1));
-  const notesBtn = notes ? btn('Show or hide your notes (N)', 'Notes', () => toggleNotes()) : null;
+  const notesBtn = notes ? btn('Show or hide your script beside the slide (N). It is visible to the class if this screen is projected.', 'Script', () => toggleNotes()) : null;
+  const winBtn = notes ? btn('Open your script in its own window, to keep on your laptop screen while the slides are projected', 'Script window', () => popScript()) : null;
+  let pop = null;
+  const script = () => [h('p', {class: 'ds-top'}, 'Slide ' + (i + 1) + ' of ' + slides.length + ' · never sent to students'), h('h3', {}, rich(slides[i].h)),
+    (slides[i].say || '').split(/(\[[^\]]*\])/).filter(t => t.trim()).map(t => h('p', {class: t[0] === '[' ? 'ds-do' : 'ds-say'}, t.trim().replace(/^\[|\]$/g, ''))),
+    slides[i].notes ? h('div', {class: 'ds-tips'}, h('strong', {}, 'Tips'), h('p', {}, rich(slides[i].notes))) : null,
+    h('p', {class: 'ds-next'}, slides[i + 1] ? ['Next: ', rich(slides[i + 1].h)] : 'Last slide')].flat(9).filter(Boolean);
+  const drawScript = () => {
+    if (!notes) return;
+    notes.replaceChildren(...script()); notes.scrollTop = 0;
+    if (pop && !pop.closed) { pop.document.body.replaceChildren(...script().map(n => pop.document.importNode(n, true))); pop.scrollTo(0, 0); }
+  };
+  function popScript() {
+    if (!pop || pop.closed) pop = window.open('', 'cite-script', 'width=460,height=820');
+    if (!pop) { toast('The browser blocked the script window. Allow pop-ups for this site, then try again.', true); return; }
+    const d = pop.document;
+    d.title = 'Presenter script · ' + info.title;
+    d.body.className = 'deck-script';
+    d.head.replaceChildren(...[...document.querySelectorAll('style, link[rel=stylesheet]')].map(x => d.importNode(x, true)));
+    pop.onkeydown = e => el.onkeydown(e);   // arrows in the script window also move the slides
+    if (notesOn) toggleNotes();
+    drawScript(); pop.focus();
+  }
   const full = btn('Full screen (F)', 'Full screen', () => goFull());
   const el = h('section', {class: 'deck', tabindex: '0', 'aria-label': 'Slides: ' + info.title},
-    stage, h('div', {class: 'deck-progress', 'aria-hidden': 'true'}, bar), notes, h('div', {class: 'deck-ctl'}, prev, count, next, notesBtn, full));
+    stage, h('div', {class: 'deck-progress', 'aria-hidden': 'true'}, bar), notes, h('div', {class: 'deck-ctl'}, prev, count, next, notesBtn, winBtn, full));
   const fit = () => {
     const w = stage.clientWidth, flow = w > 0 && w < 560;   // on phones the slide becomes normal, readable text
     el.classList.toggle('flow', flow);
@@ -1965,7 +1987,7 @@ function deckPlayer(slides, info) {
     count.textContent = (i + 1) + ' / ' + slides.length;
     bar.style.width = (i + 1) / slides.length * 100 + '%';
     prev.disabled = i === 0; next.disabled = i === slides.length - 1;
-    if (notes) notes.textContent = slides[i].notes || 'No notes for this slide.';
+    drawScript();
     if (hadFocus) el.focus({preventScroll: true});
     fit();
   }
@@ -1981,6 +2003,7 @@ function deckPlayer(slides, info) {
       Home: () => show(0), End: () => show(slides.length - 1), f: goFull, n: notes && toggleNotes}[e.key.length === 1 ? e.key.toLowerCase() : e.key];
     if (act) { e.preventDefault(); act(); }
   };
+  el.closeScript = () => { if (pop && !pop.closed) pop.close(); };
   new ResizeObserver(fit).observe(stage);
   show(0);
   return el;
@@ -1992,6 +2015,7 @@ async function presentDeck(m) {
   const deck = deckPlayer(slides, deckInfo(m, true));
   openDialog('Slides · Module ' + m.n, deck);
   deck.closest('dialog').classList.add('present');
+  deck.closest('dialog').addEventListener('close', () => deck.closeScript());
   deck.focus();
 }
 /** Teacher: the Slides row of a module, with the student switch. */
@@ -2013,7 +2037,7 @@ function slidesAdmin(m) {
     } catch (e) { toast(errMsg(e), true); }
     sw.disabled = false; label();
   };
-  row.append(h('span', {class: 'aname'}, h('span', {class: 'badge'}, 'Slides'), h('span', {}, m.slides + ' slides with your notes')),
+  row.append(h('span', {class: 'aname'}, h('span', {class: 'badge'}, 'Slides'), h('span', {}, m.slides + ' slides with your script')),
     h('label', {class: 'aopen'}, sw, state), h('button', {type: 'button', class: 'sm', onclick: () => presentDeck(m)}, 'Present'));
   label();
   return row;
