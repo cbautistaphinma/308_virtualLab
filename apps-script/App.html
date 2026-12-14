@@ -1873,6 +1873,7 @@ function diagram(name, big) {
     stage, cap,
     h('div', {class: 'dg-ctl'}, prev, count, next, toggle, replay, listen));
   show(0); label();
+  if (big === 'slide') return el;   // in a deck the presenter steps through it
   if (big) { if (!reduceMotion()) setTimeout(() => run(true), 300); return el; }
   ctl.el = el;
   if ('IntersectionObserver' in window) {
@@ -1902,6 +1903,128 @@ function lessonPanel(lab, video) {
       h('p', {class: 'small muted'}, 'Narrated, with on-screen steps. Turn on sound, or follow the captions.')) : null,
     lab.objectives && lab.objectives.length ? [h('h3', {}, 'Objectives'), h('ul', {}, lab.objectives.map(o => h('li', {}, rich(o))))] : null,
     (lab.lesson || []).map(s => h('section', {}, h('h3', {}, s.h), lessonBody(s))));
+}
+// ================= teaching slides =================
+const DECKS = new Map();
+function loadDeck(subject, n) {
+  const key = subject + '|' + n;
+  if (!DECKS.has(key)) {
+    const p = new Promise((ok, fail) => google.script.run.withSuccessHandler(ok).withFailureHandler(fail).getSlides(subject, n));
+    p.catch(() => DECKS.delete(key));
+    DECKS.set(key, p);
+  }
+  return DECKS.get(key);
+}
+/** One slide, drawn on a fixed 1280×720 canvas that the player scales to fit. */
+function slideBody(s, info) {
+  if (s.k === 'title') return h('div', {class: 'sl sl-title'}, h('span', {class: 'sl-kick'}, info.label), h('h2', {}, rich(s.h)), h('p', {class: 'sl-sub'}, rich(s.sub)),
+    s.points ? h('ol', {}, s.points.map(p => h('li', {}, rich(p)))) : null);
+  if (s.k === 'ask') {
+    const items = (s.choices || []).map((c, i) => h('li', {}, h('b', {}, 'ABCD'[i]), h('span', {}, rich(c))));
+    const why = h('p', {class: 'sl-why', 'aria-live': 'polite'});
+    const btn = h('button', {type: 'button', onclick: () => { why.replaceChildren(...rich(s.why).flat(9)); why.classList.add('show'); if (items[s.answer]) items[s.answer].classList.add('right'); btn.remove(); }}, 'Show answer');
+    return h('div', {class: 'sl sl-ask'}, h('span', {class: 'sl-kick'}, 'Ask the class'), h('h2', {}, rich(s.h)), items.length ? h('ul', {class: 'sl-choices'}, items) : null, why, btn);
+  }
+  const text = s.points ? h('ul', {class: 'sl-points'}, s.points.map(p => h('li', {}, rich(p)))) : null;
+  const code = s.code ? h('pre', {}, s.code) : null;
+  return h('div', {class: 'sl' + (text && !code && !s.table && !s.visual ? ' sl-big' : '')}, h('h2', {}, rich(s.h)), s.p ? h('p', {class: 'sl-p'}, rich(s.p)) : null,
+    code && text ? h('div', {class: 'sl-two'}, code, text) : [code, text],
+    s.table ? h('table', {class: 'sl-table'}, h('thead', {}, h('tr', {}, s.table.head.map(c => h('th', {}, rich(c))))),
+      h('tbody', {}, s.table.rows.map(r => h('tr', {}, r.map(c => h('td', {}, rich(c))))))) : null,
+    s.visual ? h('div', {class: 'sl-visual'}, diagram(s.visual, 'slide')) : null,
+    s.tip ? h('p', {class: 'sl-tip'}, rich(s.tip)) : null);
+}
+/** The deck player: arrows, clicker (Page Up/Down), Home/End, F for full screen, N for notes (teacher only). */
+function deckPlayer(slides, info) {
+  let i = 0, notesOn = false;
+  const canvas = h('div', {class: 'deck-canvas'});
+  const stage = h('div', {class: 'deck-stage'}, canvas);
+  const count = h('span', {class: 'deck-count', 'aria-live': 'polite'});
+  const bar = h('i');
+  const notes = info.notes ? h('aside', {class: 'deck-notes', 'aria-label': 'Speaker notes'}) : null;
+  const btn = (label, text, fn) => h('button', {type: 'button', class: 'ghost sm', title: label, 'aria-label': label, onclick: fn}, text);
+  const prev = btn('Previous slide', '‹ Back', () => show(i - 1)), next = btn('Next slide', 'Next ›', () => show(i + 1));
+  const notesBtn = notes ? btn('Show or hide your notes (N)', 'Notes', () => toggleNotes()) : null;
+  const full = btn('Full screen (F)', 'Full screen', () => goFull());
+  const el = h('section', {class: 'deck', tabindex: '0', 'aria-label': 'Slides: ' + info.title},
+    stage, h('div', {class: 'deck-progress', 'aria-hidden': 'true'}, bar), notes, h('div', {class: 'deck-ctl'}, prev, count, next, notesBtn, full));
+  const fit = () => {
+    const w = stage.clientWidth, flow = w > 0 && w < 560;   // on phones the slide becomes normal, readable text
+    el.classList.toggle('flow', flow);
+    const hgt = stage.clientHeight || w * .5625, k = Math.min(w / 1280, hgt / 720);
+    canvas.style.transform = flow ? '' : 'translate(' + (w - 1280 * k) / 2 + 'px,' + (hgt - 720 * k) / 2 + 'px) scale(' + k + ')';
+    const box = canvas.querySelector('.sl-visual'), dg = box && box.firstElementChild;
+    if (!dg) return;
+    if (flow) { dg.style.zoom = ''; return; }
+    for (let z = 1.6; z >= .6; z -= .05) { dg.style.zoom = z; if (dg.offsetHeight * z <= box.clientHeight - 32) break; }   // as large as fits, with room for a two-line step text
+  };
+  function show(n) {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    const hadFocus = el.contains(document.activeElement);
+    canvas.replaceChildren(slideBody(slides[i], info));
+    count.textContent = (i + 1) + ' / ' + slides.length;
+    bar.style.width = (i + 1) / slides.length * 100 + '%';
+    prev.disabled = i === 0; next.disabled = i === slides.length - 1;
+    if (notes) notes.textContent = slides[i].notes || 'No notes for this slide.';
+    if (hadFocus) el.focus({preventScroll: true});
+    fit();
+  }
+  function toggleNotes() { notesOn = !notesOn; el.classList.toggle('with-notes', notesOn); notesBtn.setAttribute('aria-pressed', String(notesOn)); fit(); }
+  async function goFull() {
+    try { if (document.fullscreenElement) await document.exitFullscreen(); else await el.requestFullscreen(); el.focus({preventScroll: true}); }
+    catch (e) { toast('This browser blocked full screen. Press F11 instead.', true); }
+  }
+  el.onkeydown = e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (e.key === ' ' && e.target.tagName === 'BUTTON') return;
+    const act = {ArrowRight: () => show(i + 1), PageDown: () => show(i + 1), ' ': () => show(i + 1), ArrowLeft: () => show(i - 1), PageUp: () => show(i - 1),
+      Home: () => show(0), End: () => show(slides.length - 1), f: goFull, n: notes && toggleNotes}[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    if (act) { e.preventDefault(); act(); }
+  };
+  new ResizeObserver(fit).observe(stage);
+  show(0);
+  return el;
+}
+const deckInfo = (m, notes) => ({title: m.title, label: S.subject + ' · Module ' + m.n, notes});
+async function presentDeck(m) {
+  let slides;
+  try { slides = await markBusy(loadDeck(S.subject, m.n)); } catch (e) { toast(errMsg(e), true); return; }
+  const deck = deckPlayer(slides, deckInfo(m, true));
+  openDialog('Slides · Module ' + m.n, deck);
+  deck.closest('dialog').classList.add('present');
+  deck.focus();
+}
+/** Teacher: the Slides row of a module, with the student switch. */
+function slidesAdmin(m) {
+  const key = S.subject + '|' + m.n;
+  boot.slidesOn = boot.slidesOn || {};
+  const state = h('span', {class: 'astate'});
+  const sw = h('input', {type: 'checkbox', role: 'switch', class: 'switch', checked: Boolean(boot.slidesOn[key]), 'aria-label': 'Let students view the Module ' + m.n + ' slides'});
+  const row = h('div', {class: 'slides-row'});
+  const label = () => { const on = Boolean(boot.slidesOn[key]); sw.checked = on; state.textContent = on ? 'Students can view' : 'Hidden from students'; row.classList.toggle('is-open', on); };
+  sw.onchange = async () => {
+    const on = sw.checked;
+    sw.disabled = true;
+    state.replaceChildren(h('span', {class: 'spinner', 'aria-hidden': 'true'}), 'Saving…');
+    try {
+      boot.slidesOn = await api('setSlides', S.subject, m.n, on);
+      delete SV_CACHE[S.subject];   // "View as student" must show the new setting
+      toast('Module ' + m.n + ' slides are ' + (on ? 'now visible to students.' : 'hidden from students.'));
+    } catch (e) { toast(errMsg(e), true); }
+    sw.disabled = false; label();
+  };
+  row.append(h('span', {class: 'aname'}, h('span', {class: 'badge'}, 'Slides'), h('span', {}, m.slides + ' slides with your notes')),
+    h('label', {class: 'aopen'}, sw, state), h('button', {type: 'button', class: 'sm', onclick: () => presentDeck(m)}, 'Present'));
+  label();
+  return row;
+}
+/** Student: the deck inside the module page (only sent when the teacher turned it on). */
+function studentSlides(m) {
+  if (!m.slides) return null;
+  const box = h('div', {}, h('p', {class: 'muted'}, 'Loading slides…'));
+  loadDeck(S.subject, m.n).then(slides => box.replaceChildren(deckPlayer(slides, deckInfo(m, false))),
+    e => box.replaceChildren(h('div', {class: 'notice bad'}, errMsg(e))));
+  return [h('h2', {class: 'section'}, 'Slides'), box];
 }
 /** One lesson section's body: text, bullet points, a table, a diagram or code (each with an optional caption), a callout. */
 const NOTE_LABEL = {industry: 'In the industry', tip: 'Tip', warn: 'Watch out', ph: 'Here in the Philippines', try: 'Try it'};
@@ -2276,6 +2399,7 @@ function studentModule(n) {
   view(crumbs([['My course', () => route('course')], ['Module ' + n]]),
     h('header', {class: 'pagehead'}, h('h1', {}, m.title)),
     h('section', {class: 'card objectives'}, h('h3', {}, 'By the end of this module you can'), h('ol', {}, m.objectives.map(o => h('li', {}, o)))),
+    studentSlides(m),
     h('h2', {class: 'section'}, 'Activities'),
     labs.length ? h('div', {class: 'acts'}, labs.map(actRow))
       : h('div', {class: 'notice'}, 'No activities are open in this module yet.'));
@@ -2733,6 +2857,7 @@ function teacherModules() {
       h('summary', {}, h('span', {class: 'mod-n'}, m.n), h('strong', {class: 'mod-title'}, m.title), meta, h('span', {class: 'chev', 'aria-hidden': 'true'}, '›')),
       h('div', {class: 'bulk'}, h('span', {class: 'muted small'}, 'Whole module'), h('label', {class: 'row nowrap inline small'}, 'Due', due),
         h('button', {type: 'button', class: 'sm', onclick: bulk(true)}, 'Open all'), h('button', {type: 'button', class: 'ghost sm', onclick: bulk(false)}, 'Close all')),
+      m.slides ? slidesAdmin(m) : null,
       h('div', {class: 'acts-admin'},
         h('div', {class: 'arow ahead', 'aria-hidden': 'true'}, h('span', {}, 'Activity'), h('span', {}, 'Students'), h('span', {}, 'Due'), h('span', {}, 'Grading'), h('span', {}, 'Video'), h('span', {})),
         labs.map(lab => activityAdmin(lab, asg(lab.id)))));

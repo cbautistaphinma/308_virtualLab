@@ -11,6 +11,7 @@ const TABLES_ = {
   assignments: ['Assignments', ['Subject', 'Lab ID', 'Open', 'Due', 'Updated']],
   media: ['Lab Media', ['Lab ID', 'Video URL']],
   keys: ['Answer Keys', ['Lab ID', 'Item', 'Answer']],
+  slides: ['Slides', ['Subject', 'Module', 'Students can view', 'Updated']],
   sessions: ['Sessions', ['Session ID', 'Subject', 'Code', 'Opened at', 'Closes at', 'Opened by']],
   attendance: ['Attendance', ['Key', 'Session ID', 'Subject', 'Email', 'Checked in at']],
   subs: ['Submissions', ['Key', 'Email', 'Lab ID', 'Subject', 'Status', 'HTML', 'CSS', 'Answers', 'Reflection',
@@ -256,7 +257,56 @@ function courseOutline_(subject) {
   const course = COURSES_[subject];
   if (!course) return {subject, title: subject, modules: []};
   return {subject, title: course.title, modules: course.modules.map(m => ({n: m.n, title: m.title,
-    objectives: m.objectives, activities: m.activities.map(a => a.id)}))};
+    objectives: m.objectives, activities: m.activities.map(a => a.id), slides: deck_(subject, m.n).length}))};
+}
+
+// ---------- Teaching slides (Slides.gs): off for students until the teacher turns them on ----------
+
+function deck_(subject, moduleNo) { return (SLIDES_[subject] || {})[moduleNo] || []; }
+
+/** {'ITE 308|1': true} for decks students may open. No row, or no Slides tab yet, means off. */
+function slidesFrom_(rows) {
+  const on = {};
+  rows.forEach(r => { on[String(r[0]).trim() + '|' + Number(r[1])] = r[2] === true || norm_(r[2]) === 'true' || norm_(r[2]) === 'yes'; });
+  return on;
+}
+
+function slidesOn_() { return book_().getSheetByName(TABLES_.slides[0]) ? slidesFrom_(rows_('slides')) : {}; }
+
+/** The deck this user may see: teachers get everything; students only a deck that is on, without the notes. */
+function deckFor_(user, subject, moduleNo, on) {
+  const deck = deck_(subject, moduleNo);
+  if (!deck.length) throw new Error('This module has no slides yet.');
+  if (user.role === 'teacher') return deck;
+  if (user.subjects.indexOf(subject) < 0) throw new Error('You are not enrolled in ' + subject + '.');
+  if (!on[subject + '|' + moduleNo]) throw new Error('Your instructor has not opened these slides.');
+  return deck.map(s => { const copy = Object.assign({}, s); delete copy.notes; return copy; });
+}
+
+function getSlides(subject, moduleNo) {
+  const user = currentUser_();
+  subject = String(subject); moduleNo = Number(moduleNo);
+  return deckFor_(user, subject, moduleNo, user.role === 'teacher' ? {} : slidesOn_());
+}
+
+/** Teacher: show or hide one module's slides in the student view. */
+function setSlides(subject, moduleNo, on) {
+  requireTeacher_();
+  subject = String(subject); moduleNo = Number(moduleNo);
+  if (!deck_(subject, moduleNo).length) throw new Error('This module has no slides yet.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = sheet_('slides');
+    const last = sheet.getLastRow();
+    const keys = last > 1 ? sheet.getRange(2, 1, last - 1, 2).getValues().map(r => String(r[0]).trim() + '|' + Number(r[1])) : [];
+    const i = keys.indexOf(subject + '|' + moduleNo);
+    sheet.getRange(i >= 0 ? i + 2 : last + 1, 1, 1, 4).setValues([[subject, moduleNo, on === true, new Date()]]);
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
+  return slidesOn_();
 }
 
 function assignmentsFrom_(rows) {
@@ -609,11 +659,14 @@ function bootstrap_(user) {
   const attendance = rows_('attendance').filter(r => norm_(r[3]) === user.email);
   const today = dateKey_(new Date());
   const grades = {};
+  const slidesOn = slidesOn_();
   const courses = user.subjects.map(subject => {
     const held = sessions.filter(x => x.subject === subject).length;
     const attended = attendance.filter(r => String(r[2]) === subject).length;
     grades[subject] = computeGrades_(LABS_.filter(l => l.subject === subject), assignments, mine, held, attended, today);
-    return courseOutline_(subject);
+    const outline = courseOutline_(subject);
+    outline.modules.forEach(m => { if (!slidesOn[subject + '|' + m.n]) m.slides = 0; });   // students see only decks that are on
+    return outline;
   });
   return {user, labs, courses, grades, checkin: pendingCheckins_(user, sessions, attendance), weights: WEIGHTS_,
     componentNames: COMPONENTS_, passing: PASSING_};
@@ -668,7 +721,8 @@ function teacherBoot_(user) {
   rows_('media').forEach(r => { media[String(r[0]).trim()] = String(r[1]); });
   return {user, labs: LABS_.map(labSummary_), subjects: subjectList_(students_()),
     courses: Object.keys(COURSES_).map(courseOutline_), weights: WEIGHTS_, componentNames: COMPONENTS_, passing: PASSING_,
-    assignments: assignmentsFrom_(rows_('assignments')), media, keyCounts: keyCounts_(), sheetUrl: book_().getUrl()};
+    assignments: assignmentsFrom_(rows_('assignments')), media, keyCounts: keyCounts_(),
+    slidesOn: slidesOn_(), sheetUrl: book_().getUrl()};
 }
 
 function teacherOverview(labId) {

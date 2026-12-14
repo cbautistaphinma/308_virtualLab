@@ -6,7 +6,7 @@ const [labId, out] = process.argv.slice(2);
 const dir = path.join(__dirname, '../../apps-script');
 const read = f => fs.readFileSync(path.join(dir, f), 'utf8');
 const ctx = vm.createContext({});
-vm.runInContext(read('Code.gs') + read('Labs.gs') + ';this.L=LABS_;this.W=WEIGHTS_;this.N=COMPONENTS_;this.outline=courseOutline_;this.sum=labSummary_;', ctx);
+vm.runInContext(read('Code.gs') + read('Labs.gs') + read('Slides.gs') + ';this.L=LABS_;this.W=WEIGHTS_;this.N=COMPONENTS_;this.outline=courseOutline_;this.sum=labSummary_;', ctx);
 const lab = ctx.L.find(l => l.id === labId);
 if (!lab) throw new Error('No lab ' + labId);
 const due = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);

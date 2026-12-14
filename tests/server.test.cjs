@@ -7,7 +7,7 @@ const root = __dirname + '/../apps-script/';
 const app = vm.createContext({Session: {getScriptTimeZone: () => 'Asia/Manila'},
   Utilities: {formatDate: d => d.toISOString().slice(0, 10)}});
 vm.runInContext(readFileSync(root + 'Code.gs', 'utf8') + '\n' + readFileSync(root + 'Labs.gs', 'utf8') +
-  '\nthis.LABS_ = LABS_; this.S_ = S_; this.TABLES_ = TABLES_;', app);
+  '\n' + readFileSync(root + 'Slides.gs', 'utf8') + '\nthis.SLIDES_ = SLIDES_; this.LABS_ = LABS_; this.S_ = S_; this.TABLES_ = TABLES_;', app);
 
 const teachers = [['Teacher@phinmaed.com', 'Ma\'am Cruz']];
 const directory = [
@@ -347,4 +347,35 @@ test('references are https links with a title', () => {
     assert.ok(Array.isArray(r) && r[0] && /^https:\/\/[^\s'"]+$/.test(r[1]), l.id + ': bad reference ' + JSON.stringify(r));
   }
   for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) assert.ok((app.LABS_.find(l => l.id === 'ite308-m' + n + '-lesson').refs || []).length >= 5, 'Module ' + n + ' Lesson needs references');
+});
+
+test('slides: hidden until the teacher turns them on, and notes never reach students', () => {
+  const teacher = {role: 'teacher'}, student = {role: 'student', subjects: ['ITE 308']};
+  const on = app.slidesFrom_([['ITE 308', 1, true, '']]), off = app.slidesFrom_([['ITE 308', 1, false, '']]);
+  assert.ok(app.deckFor_(teacher, 'ITE 308', 1, {}).every(s => s.notes), 'every slide has teacher notes');
+  assert.throws(() => app.deckFor_(student, 'ITE 308', 1, {}), /not opened/);
+  assert.throws(() => app.deckFor_(student, 'ITE 308', 1, off), /not opened/);
+  assert.throws(() => app.deckFor_({role: 'student', subjects: ['ITE 400']}, 'ITE 308', 1, on), /not enrolled/);
+  const deck = app.deckFor_(student, 'ITE 308', 1, on);
+  assert.ok(deck.length && deck.every(s => !('notes' in s)));
+  assert.ok(app.SLIDES_['ITE 308'][1][0].notes, 'the catalog itself keeps its notes');
+  assert.throws(() => app.deckFor_(teacher, 'ITE 308', 14, on), /no slides/);
+});
+
+test('slides are well formed: known diagrams, valid answers, balanced marks, no graded quiz question', () => {
+  const html = readFileSync(root + 'App.html', 'utf8');
+  const quiz = new Set(app.LABS_.filter(l => l.component === 'quiz').flatMap(l => l.items.map(it => it.q)));
+  for (const [subject, decks] of Object.entries(app.SLIDES_)) for (const [n, deck] of Object.entries(decks)) deck.forEach((s, i) => {
+    const at = subject + ' M' + n + ' slide ' + (i + 1);
+    assert.ok(s.h, at + ' heading');
+    if (s.visual) assert.ok(html.includes("  '" + s.visual + "': {"), at + ' diagram ' + s.visual);
+    if (s.k === 'ask') assert.ok(s.why && (!s.choices || s.choices[s.answer]), at + ' answer');
+    assert.ok(!quiz.has(s.h), at + ' repeats a graded quiz question');
+    const texts = [s.h, s.p, s.tip, s.why, ...(s.points || []), ...(s.choices || []), ...(s.table ? s.table.rows.flat() : [])].filter(Boolean);
+    texts.forEach(t => {
+      assert.equal((t.match(/`/g) || []).length % 2, 0, at + ': ' + t);
+      assert.equal((t.match(/\*\*/g) || []).length % 2, 0, at + ': ' + t);
+      assert.ok(!/\*\*`|`\*\*/.test(t), at + ': ' + t);
+    });
+  });
 });
