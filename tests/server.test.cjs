@@ -379,3 +379,38 @@ test('slides are well formed: known diagrams, valid answers, balanced marks, no 
     });
   });
 });
+
+test('live slides: students follow the presenter, never get ahead, never get the script', () => {
+  const store = {}, saved = {cu: app.currentUser_, rt: app.requireTeacher_, st: app.students_};
+  app.CacheService = {getScriptCache: () => ({get: k => store[k] ?? null, put: (k, v) => { store[k] = v; }, remove: k => { delete store[k]; },
+    getAll: ks => Object.fromEntries(ks.filter(k => k in store).map(k => [k, store[k]]))})};
+  let uid = 0, email = 'ana@phinmaed.com', user = {role: 'student', subjects: ['ITE 308']};
+  app.Utilities.getUuid = () => 'live-' + (++uid);
+  app.Session.getActiveUser = () => ({getEmail: () => email});
+  app.currentUser_ = () => user;
+  app.requireTeacher_ = () => ({role: 'teacher'});
+  app.students_ = () => [{email: 'ana@phinmaed.com', subjects: ['ITE 308']}, {email: 'ben@phinmaed.com', subjects: ['ITE 308']}];
+  try {
+    assert.equal(app.liveFor_(['ITE 308']).length, 0);
+    const {id} = app.startLive('ITE 308', 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(app.liveFor_(['ITE 308', 'ITE 400']))), [{subject: 'ITE 308', id, module: 1}]);
+    let r = app.followLive('ITE 308', id, 0);   // the module switch is off: following still works
+    assert.equal(r.slides.length, 1, 'only the slide on screen');
+    assert.equal(app.moveLive('ITE 308', 1, id, 2).joined, 1);
+    r = app.followLive('ITE 308', id, 1);
+    assert.equal(r.slide, 2);
+    assert.equal(r.slides.length, 2, 'only the new slides');
+    assert.ok(r.slides.every(s => !('say' in s) && !('notes' in s)));
+    assert.ok(!r.slides.some(s => s.k === 'ask' && ('why' in s || 'answer' in s)), 'no answers to class questions');
+    app.moveLive('ITE 308', 1, id, 0);
+    assert.equal(app.followLive('ITE 308', id, 0).slides.length, 3, 'slides already shown stay available');
+    assert.equal(app.moveLive('ITE 308', 1, 'other', 5).replaced, true);
+    email = 'eve@phinmaed.com'; user = {role: 'student', subjects: ['ITE 400']};
+    assert.throws(() => app.followLive('ITE 308', id, 0), /not enrolled/);
+    app.endLive('ITE 308', 'other');
+    assert.equal(app.liveFor_(['ITE 308']).length, 1, 'only its own presenter can end it');
+    app.endLive('ITE 308', id);
+    email = 'ana@phinmaed.com'; user = {role: 'student', subjects: ['ITE 308']};
+    assert.equal(app.followLive('ITE 308', id, 0).ended, true);
+  } finally { app.currentUser_ = saved.cu; app.requireTeacher_ = saved.rt; app.students_ = saved.st; }
+});

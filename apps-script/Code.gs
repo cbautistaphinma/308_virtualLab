@@ -280,7 +280,81 @@ function deckFor_(user, subject, moduleNo, on) {
   if (user.role === 'teacher') return deck;
   if (user.subjects.indexOf(subject) < 0) throw new Error('You are not enrolled in ' + subject + '.');
   if (!on[subject + '|' + moduleNo]) throw new Error('Your instructor has not opened these slides.');
-  return deck.map(s => { const copy = Object.assign({}, s); delete copy.notes; delete copy.say; return copy; });
+  return deck.map(forStudents_);
+}
+
+function forStudents_(slide) { const copy = Object.assign({}, slide); delete copy.notes; delete copy.say; return copy; }
+
+// ---------- Live presentation: students who join follow the teacher's slide ----------
+// State lives in the script cache ('live:<subject>'), refreshed by the presenter's heartbeat. If the presenter's browser
+// disappears, the presentation ends by itself after LIVE_TTL_ seconds. `max` = furthest slide shown: students never get more.
+const LIVE_TTL_ = 180;
+
+function liveGet_(subject) {
+  const raw = CacheService.getScriptCache().get('live:' + subject);
+  return raw ? JSON.parse(raw) : null;
+}
+function livePut_(subject, live) { CacheService.getScriptCache().put('live:' + subject, JSON.stringify(live), LIVE_TTL_); }
+
+/** What the Join banner needs, for each of the student's subjects. */
+function liveFor_(subjects) {
+  return subjects.map(subject => {
+    const live = liveGet_(subject);
+    return live && {subject, id: live.id, module: live.module};
+  }).filter(Boolean);
+}
+
+function startLive(subject, moduleNo) {
+  requireTeacher_();
+  subject = String(subject); moduleNo = Number(moduleNo);
+  if (!deck_(subject, moduleNo).length) throw new Error('This module has no slides yet.');
+  const live = {id: Utilities.getUuid(), module: moduleNo, slide: 0, max: 0};
+  livePut_(subject, live);
+  return {id: live.id, joined: 0};
+}
+
+/** Presenter: slide changes and heartbeat. Returns how many students are following. */
+function moveLive(subject, moduleNo, id, slide) {
+  requireTeacher_();
+  subject = String(subject); moduleNo = Number(moduleNo); id = String(id);
+  const size = deck_(subject, moduleNo).length;
+  if (!size) throw new Error('This module has no slides yet.');
+  const now = liveGet_(subject);
+  if (now && now.id !== id) return {replaced: true};   // someone started another presentation
+  slide = Math.max(0, Math.min(size - 1, Math.floor(Number(slide)) || 0));
+  livePut_(subject, {id, module: moduleNo, slide, max: Math.max(slide, now ? now.max : 0)});
+  const keys = students_().filter(s => s.subjects.indexOf(subject) >= 0).map(s => 'follow:' + subject + ':' + s.email);
+  const passes = keys.length ? CacheService.getScriptCache().getAll(keys) : {};
+  return {joined: Object.keys(passes).filter(k => passes[k] === id).length};
+}
+
+function endLive(subject, id) {
+  requireTeacher_();
+  const now = liveGet_(String(subject));
+  if (now && now.id === String(id)) CacheService.getScriptCache().remove('live:' + subject);
+  return null;
+}
+
+/**
+ * Student: called every few seconds while following. `have` = slides already received; only new ones are sent, never past `max`.
+ * Enrollment is checked on joining; after that a short-lived pass in the cache avoids reading the sheet on every call.
+ */
+function followLive(subject, id, have) {
+  subject = String(subject); id = String(id);
+  const cache = CacheService.getScriptCache();
+  const key = 'follow:' + subject + ':' + norm_(Session.getActiveUser().getEmail());
+  if (cache.get(key) !== id) {
+    const user = currentUser_();
+    if (user.role !== 'teacher' && user.subjects.indexOf(subject) < 0) throw new Error('You are not enrolled in ' + subject + '.');
+  }
+  const live = liveGet_(subject);
+  if (!live || live.id !== id) { cache.remove(key); return {ended: true}; }
+  cache.put(key, id, 45);
+  const deck = deck_(subject, live.module);
+  // the class question stays open: the teacher gives the answer
+  const slides = deck.slice(Math.max(0, Math.floor(Number(have)) || 0), live.max + 1).map(forStudents_)
+    .map(s => { if (s.k === 'ask') { delete s.why; delete s.answer; } return s; });
+  return {module: live.module, slide: live.slide, total: deck.length, slides};
 }
 
 function getSlides(subject, moduleNo) {
@@ -668,7 +742,7 @@ function bootstrap_(user) {
     outline.modules.forEach(m => { if (!slidesOn[subject + '|' + m.n]) m.slides = 0; });   // students see only decks that are on
     return outline;
   });
-  return {user, labs, courses, grades, checkin: pendingCheckins_(user, sessions, attendance), weights: WEIGHTS_,
+  return {user, labs, courses, grades, checkin: pendingCheckins_(user, sessions, attendance), live: liveFor_(user.subjects), weights: WEIGHTS_,
     componentNames: COMPONENTS_, passing: PASSING_};
 }
 
@@ -985,7 +1059,7 @@ function ping(state) {
   CacheService.getScriptCache().put('p:' + user.email, JSON.stringify(record), 1800);
   const sessions = sessionsFrom_(rows_('sessions'));
   const attendance = rows_('attendance').filter(r => norm_(r[3]) === user.email);
-  return {checkin: pendingCheckins_(user, sessions, attendance)};
+  return {checkin: pendingCheckins_(user, sessions, attendance), live: liveFor_(user.subjects)};
 }
 
 function presenceState_(record, now) {

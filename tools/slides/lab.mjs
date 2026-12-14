@@ -13,8 +13,9 @@ vm.runInContext(read('Code.gs') + '\n' + read('Labs.gs') + '\n' + read('Slides.g
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-/** role 'teacher' or 'student'; on = {'ITE 308|1': true} for decks open to students. */
-export async function openLab({role = 'teacher', on = {}, width = 1280, height = 800} = {}) {
+/** rpc(name, args): answers google.script.run calls from Node (return undefined to use the built-in mock).
+ * role 'teacher' or 'student'; on = {'ITE 308|1': true} for decks open to students. */
+export async function openLab({role = 'teacher', on = {}, width = 1280, height = 800, rpc} = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'cite-lab-'));
   const courses = Object.keys(server.COURSES_).map(s => server.courseOutline_(s));
   const common = {weights: server.WEIGHTS_, componentNames: server.COMPONENTS_, passing: 80, courses};
@@ -30,10 +31,11 @@ export async function openLab({role = 'teacher', on = {}, width = 1280, height =
     try { decks[s + '|' + n] = server.deckFor_(role === 'teacher' ? {role} : {role, subjects: ['ITE 308']}, s, Number(n), on); } catch (e) { decks[s + '|' + n] = {error: e.message}; }
   }
   const mock = `<script>window.__errors=[];addEventListener('error',e=>__errors.push(e.message));addEventListener('unhandledrejection',e=>__errors.push(String(e.reason&&e.reason.message||e.reason)));
-    window.__calls=[];const __decks=${JSON.stringify(decks).replace(/</g, '\\u003c')};const __on=${JSON.stringify(on)};
+    window.__calls=[];let __n=0;const __wait={};window.__reply=(id,v,err,local)=>{const [ok,bad,k,a]=__wait[id];delete __wait[id];if(local){try{v=(__srv[k]||(()=>({})))(...a)}catch(e){err=e.message}}err?bad&&bad(new Error(err)):ok&&ok(v)};const __decks=${JSON.stringify(decks).replace(/</g, '\\u003c')};const __on=${JSON.stringify(on)};
     const __srv={getSlides:(s,n)=>{const d=__decks[s+'|'+n];if(d.error)throw new Error(d.error);return d},setSlides:(s,n,v)=>{__on[s+'|'+n]=v;return {...__on}},
       getLive:()=>({people:[],students:[],queue:[],labs:[],session:null,sessions:[]}),getBootstrap:()=>BOOT,getStudentView:()=>{throw new Error('mock')},openLab:()=>{throw new Error('mock')},ping:()=>({checkin:[]})};
     const __run=(ok,bad)=>new Proxy({},{get:(_,k)=>k==='withSuccessHandler'?f=>__run(f,bad):k==='withFailureHandler'?f=>__run(ok,f):(...a)=>{__calls.push([k,...a]);
+      if(window.__rpc){const id=++__n;__wait[id]=[ok,bad,k,a];__rpc(JSON.stringify([id,k,a]));return}
       setTimeout(()=>{let v;try{v=(__srv[k]||(()=>({})))(...a)}catch(e){bad&&bad(e);return}ok&&ok(JSON.parse(JSON.stringify(v)))},60)}});
     window.google={script:{run:__run()}};</script>`;
   const html = read('Index.html').replace('<body>', () => '<body>' + mock).replace('<?!= boot ?>', () => JSON.stringify(boot).replace(/</g, '\\u003c'))
@@ -51,8 +53,14 @@ export async function openLab({role = 'teacher', on = {}, width = 1280, height =
   if (!ws) throw new Error('Chrome did not start.');
   if (ws.readyState !== 1) await new Promise(r => { ws.onopen = r; });
   const pending = new Map();
-  ws.onmessage = m => { const d = JSON.parse(m.data); if (pending.has(d.id)) { pending.get(d.id)(d); pending.delete(d.id); } };
+  ws.onmessage = m => { const d = JSON.parse(m.data); if (d.method === 'Runtime.bindingCalled') onCall(d.params.payload); if (pending.has(d.id)) { pending.get(d.id)(d); pending.delete(d.id); } };
   const send = (method, params = {}) => new Promise(r => { pending.set(++id, r); ws.send(JSON.stringify({id, method, params})); });
+  const onCall = payload => {
+    const [n, name, args] = JSON.parse(payload);
+    let v, err = '';
+    try { v = rpc(name, args); } catch (e) { err = e.message; }
+    setTimeout(() => send('Runtime.evaluate', {expression: `__reply(${n},${JSON.stringify(v === undefined ? null : v)},${JSON.stringify(err)},${v === undefined && !err})`}), 120);
+  };
   const size = (w, h, scale = 1) => send('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: scale, mobile: false});
   const js = async expression => {
     const r = await send('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true, userGesture: true});
@@ -67,6 +75,7 @@ export async function openLab({role = 'teacher', on = {}, width = 1280, height =
   const key = async k => { await send('Input.dispatchKeyEvent', {type: 'keyDown', key: k}); await send('Input.dispatchKeyEvent', {type: 'keyUp', key: k}); await sleep(80); };
   await size(width, height);
   await send('Page.enable');
+  if (rpc) { await send('Runtime.enable'); await send('Runtime.addBinding', {name: '__rpc'}); }
   await send('Page.navigate', {url: 'file://' + file});
   await sleep(2500);
   return {file, js, shot, key, click, size, sleep, close: async () => { const gone = new Promise(r => chrome.once('exit', r)); chrome.kill(); await gone; rmSync(dir, {recursive: true, force: true, maxRetries: 5}); }};

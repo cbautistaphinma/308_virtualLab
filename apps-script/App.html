@@ -1922,7 +1922,7 @@ function slideBody(s, info) {
   if (s.k === 'ask') {
     const items = (s.choices || []).map((c, i) => h('li', {}, h('b', {}, 'ABCD'[i]), h('span', {}, rich(c))));
     const why = h('p', {class: 'sl-why', 'aria-live': 'polite'});
-    const btn = h('button', {type: 'button', onclick: () => { why.replaceChildren(...rich(s.why).flat(9)); why.classList.add('show'); if (items[s.answer]) items[s.answer].classList.add('right'); btn.remove(); }}, 'Show answer');
+    const btn = s.why && h('button', {type: 'button', onclick: () => { why.replaceChildren(...rich(s.why).flat(9)); why.classList.add('show'); if (items[s.answer]) items[s.answer].classList.add('right'); btn.remove(); }}, 'Show answer');
     return h('div', {class: 'sl sl-ask'}, h('span', {class: 'sl-kick'}, 'Ask the class'), h('h2', {}, rich(s.h)), items.length ? h('ul', {class: 'sl-choices'}, items) : null, why, btn);
   }
   const text = s.points ? h('ul', {class: 'sl-points'}, s.points.map(p => h('li', {}, rich(p)))) : null;
@@ -1969,7 +1969,7 @@ function deckPlayer(slides, info) {
   }
   const full = btn('Full screen (F)', 'Full screen', () => goFull());
   const el = h('section', {class: 'deck', tabindex: '0', 'aria-label': 'Slides: ' + info.title},
-    stage, h('div', {class: 'deck-progress', 'aria-hidden': 'true'}, bar), notes, h('div', {class: 'deck-ctl'}, prev, count, next, notesBtn, winBtn, full));
+    stage, h('div', {class: 'deck-progress', 'aria-hidden': 'true'}, bar), notes, h('div', {class: 'deck-ctl'}, prev, count, info.extra, next, notesBtn, winBtn, full));
   const fit = () => {
     const w = stage.clientWidth, flow = w > 0 && w < 560;   // on phones the slide becomes normal, readable text
     el.classList.toggle('flow', flow);
@@ -1984,10 +1984,11 @@ function deckPlayer(slides, info) {
     i = Math.max(0, Math.min(slides.length - 1, n));
     const hadFocus = el.contains(document.activeElement);
     canvas.replaceChildren(slideBody(slides[i], info));
-    count.textContent = (i + 1) + ' / ' + slides.length;
-    bar.style.width = (i + 1) / slides.length * 100 + '%';
+    count.textContent = (i + 1) + ' / ' + (info.total || slides.length);
+    bar.style.width = (i + 1) / (info.total || slides.length) * 100 + '%';
     prev.disabled = i === 0; next.disabled = i === slides.length - 1;
     drawScript();
+    if (info.onshow) info.onshow(i);
     if (hadFocus) el.focus({preventScroll: true});
     fit();
   }
@@ -2003,20 +2004,110 @@ function deckPlayer(slides, info) {
       Home: () => show(0), End: () => show(slides.length - 1), f: goFull, n: notes && toggleNotes}[e.key.length === 1 ? e.key.toLowerCase() : e.key];
     if (act) { e.preventDefault(); act(); }
   };
+  el.goTo = show; el.at = () => i;
+  el.more = () => { next.disabled = i === slides.length - 1; };   // new slides arrived
   el.closeScript = () => { if (pop && !pop.closed) pop.close(); };
   new ResizeObserver(fit).observe(stage);
   show(0);
   return el;
 }
 const deckInfo = (m, notes) => ({title: m.title, label: S.subject + ' · Module ' + m.n, notes});
-async function presentDeck(m) {
-  let slides;
-  try { slides = await markBusy(loadDeck(S.subject, m.n)); } catch (e) { toast(errMsg(e), true); return; }
-  const deck = deckPlayer(slides, deckInfo(m, true));
+const srv = (name, ...args) => new Promise((ok, fail) => google.script.run.withSuccessHandler(ok).withFailureHandler(fail)[name](...args));
+/** Teacher: keeps the server on the presenter's slide. Calls go one at a time and only the newest slide is sent. */
+function liveSender(subject, n, id, onState) {
+  let slide = 0, sent = 0, running = null, over = false;
+  const push = async () => {
+    do {
+      const at = slide;
+      try {
+        const r = await srv('moveLive', subject, n, id, at);
+        if (r.replaced) { over = true; onState({replaced: true}); return; }
+        sent = at; if (!over) onState({joined: r.joined});
+      } catch (e) { if (!over) onState({offline: true}); return; }   // the next heartbeat tries again
+    } while (!over && sent !== slide);
+  };
+  const kick = () => { if (!running && !over) running = push().finally(() => { running = null; }); };
+  const beat = setInterval(kick, 10000);
+  return {
+    show(i) { if (i !== slide) { slide = i; kick(); } },
+    async end() { over = true; clearInterval(beat); if (running) await running; try { await srv('endLive', subject, id); } catch (e) { /* it expires by itself */ } },
+  };
+}
+async function presentDeck(m, goLive) {
+  let slides, live = null;
+  const subject = S.subject, info = deckInfo(m, true);
+  try {
+    slides = await markBusy(loadDeck(subject, m.n));
+    if (goLive) live = await markBusy(srv('startLive', subject, m.n));
+  } catch (e) { toast(errMsg(e), true); return; }
+  if (live) {
+    const tag = h('span', {class: 'live-tag', 'aria-live': 'polite'}, 'Live · 0 joined');
+    const sender = liveSender(subject, m.n, live.id, st => {
+      tag.classList.toggle('off', Boolean(st.replaced || st.offline));
+      tag.textContent = st.replaced ? 'Not live: another presentation started' : st.offline ? 'Reconnecting…' : 'Live · ' + st.joined + ' joined';
+    });
+    info.extra = tag; info.onshow = i => sender.show(i); info.end = () => sender.end();
+  }
+  const deck = deckPlayer(slides, info);
   openDialog('Slides · Module ' + m.n, deck);
   deck.closest('dialog').classList.add('present');
-  deck.closest('dialog').addEventListener('close', () => deck.closeScript());
+  const dlg = deck.closest('dialog');
+  dlg.addEventListener('close', () => deck.closeScript());
+  if (live) {
+    dlg.querySelector('.dlg-head button').textContent = 'End for everyone';
+    dlg.addEventListener('cancel', e => e.preventDefault());   // Esc must not end the class's presentation by accident
+    dlg.addEventListener('close', info.end);
+  }
   deck.focus();
+}
+/** Student: "Your instructor is presenting" on every page. Joining opens the slides on top of the page, so no work is lost. */
+const LIVE = {el: null, hidden: {}, open: null};
+function drawLive() {
+  const live = boot.user && boot.user.role === 'student' && !LIVE.open ? (boot.live || [])[0] : null;
+  if (!live) { if (LIVE.el) { LIVE.el.remove(); LIVE.el = null; } return; }
+  const small = LIVE.hidden[live.id], key = live.id + small;
+  if (LIVE.el && LIVE.el.isConnected && LIVE.el.dataset.key === key) return;   // leave it alone: no flicker, no repeated announcement
+  if (LIVE.el) LIVE.el.remove();
+  LIVE.el = h('div', {class: 'livebar' + (small ? ' small-bar' : ''), role: 'status', 'data-key': key}, h('i', {class: 'live-dot', 'aria-hidden': 'true'}),
+    h('span', {}, small ? 'Live slides' : ['Your instructor is presenting ', h('strong', {}, (boot.courses.length > 1 ? live.subject + ' ' : '') + 'Module ' + live.module)]),
+    h('button', {type: 'button', class: 'sm', onclick: () => joinLive(live)}, 'Join'),
+    small ? null : h('button', {type: 'button', class: 'ghost sm', onclick: () => { LIVE.hidden[live.id] = true; drawLive(); }}, 'Not now'));
+  document.body.append(LIVE.el);
+}
+const LIVE_POLL = 4000;
+async function joinLive(live) {
+  if (LIVE.open) return;
+  LIVE.open = live.id;
+  const gone = () => { LIVE.open = null; boot.live = (boot.live || []).filter(x => x.id !== live.id); drawLive(); };
+  let st;
+  try { st = await markBusy(srv('followLive', live.subject, live.id, 0)); } catch (e) { toast(errMsg(e), true); LIVE.open = null; return; }
+  if (st.ended) { toast('This presentation has ended.'); gone(); return; }
+  let now = st.slide, timer = null, left = false, ended = false, fails = 0, deck = null;
+  const slides = st.slides;
+  const back = h('button', {type: 'button', class: 'sm', onclick: () => deck.goTo(now)}, 'Back to live');
+  const tag = h('span', {class: 'live-tag'}, 'Live');
+  const mark = () => { const on = !deck || deck.at() === now; back.hidden = on; tag.hidden = !on; };
+  deck = deckPlayer(slides, {title: 'Module ' + st.module, label: live.subject + ' · Module ' + st.module, total: st.total, extra: [tag, back], onshow: mark});
+  openDialog('Live slides · Module ' + st.module, deck);
+  const dlg = deck.closest('dialog');
+  dlg.classList.add('present');
+  dlg.querySelector('.dlg-head button').textContent = 'Leave';
+  dlg.addEventListener('close', () => { left = true; clearTimeout(timer); LIVE.open = null; if (ended) gone(); else { LIVE.hidden[live.id] = true; drawLive(); } });
+  deck.goTo(now); mark(); deck.focus(); drawLive();
+  const poll = async () => {
+    try {
+      const r = await srv('followLive', live.subject, live.id, slides.length);
+      if (left) return;
+      if (r.ended) { ended = true; dlg.close(); toast('The presentation has ended. You are back where you were.'); return; }
+      fails = 0; tag.textContent = 'Live'; tag.classList.remove('off');
+      const following = deck.at() === now;
+      slides.push(...r.slides); deck.more();
+      if (r.slide !== now) { now = r.slide; if (following) deck.goTo(now); }
+      mark();
+    } catch (e) { if (left) return; if (++fails > 1) { tag.textContent = 'Reconnecting…'; tag.classList.add('off'); } }
+    timer = setTimeout(poll, LIVE_POLL + Math.random() * 1000);   // spread the class out
+  };
+  timer = setTimeout(poll, LIVE_POLL);
 }
 /** Teacher: the Slides row of a module, with the student switch. */
 function slidesAdmin(m) {
@@ -2038,7 +2129,9 @@ function slidesAdmin(m) {
     sw.disabled = false; label();
   };
   row.append(h('span', {class: 'aname'}, h('span', {class: 'badge'}, 'Slides'), h('span', {}, m.slides + ' slides with your script')),
-    h('label', {class: 'aopen'}, sw, state), h('button', {type: 'button', class: 'sm', onclick: () => presentDeck(m)}, 'Present'));
+    h('label', {class: 'aopen'}, sw, state), h('span', {class: 'row nowrap'},
+      h('button', {type: 'button', class: 'ghost sm', title: 'Only on this screen (projector). Students are not notified.', onclick: () => presentDeck(m)}, 'Present'),
+      h('button', {type: 'button', class: 'sm', title: 'Students get a Join banner and follow your slides on their own screens', onclick: () => presentDeck(m, true)}, 'Present live')));
   label();
   return row;
 }
@@ -2244,6 +2337,7 @@ const presence = (() => {
       const before = JSON.stringify(boot.checkin || []);
       boot.checkin = res.checkin || [];
       if (before !== JSON.stringify(boot.checkin)) drawCheckin();
+      boot.live = res.live || []; drawLive();
     } catch (e) { /* offline: try again next beat */ }
   }
   return {
@@ -2318,6 +2412,7 @@ function drawShell() {
 }
 function route(page) {
   S.page = page;
+  drawLive();
   if (boot.user.role === 'teacher' && !boot.user.preview) setTimeout(() => S.subject && prefetchStudentView(S.subject), 1500);
   remember({p: 'page', page});
   drawShell();

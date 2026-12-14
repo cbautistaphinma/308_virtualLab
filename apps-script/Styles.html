@@ -652,4 +652,10 @@ dialog.present[open]{display:flex;flex-direction:column}.present .dlg-head{margi
 .deck.flow .sl{height:auto;min-height:300px;padding:24px 18px;gap:16px;font-size:16px}.deck.flow .sl h2{font-size:24px}.deck.flow .sl-points{font-size:16px}.deck.flow .sl-points li{margin-bottom:10px}.deck.flow .sl-visual{overflow:visible}.deck.flow .sl-title h2{font-size:32px}
 .deck.flow :is(.sl-kick,.sl-table th){font-size:13px}.deck.flow :is(.sl-sub,.sl-title ol,.sl-table,.sl-choices b){font-size:15px}.deck.flow .sl pre{font-size:13px;padding:14px}
 .deck.flow :is(.sl-two,.sl-choices){grid-template-columns:1fr;gap:12px}.deck.flow .sl-ask button{height:40px;font-size:15px;padding:0 16px}.deck.flow .sl-table :is(th,td){padding:8px 8px 8px 0}
+.livebar{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:60;display:flex;flex-wrap:wrap;align-items:center;gap:10px;max-width:calc(100vw - 24px);padding:10px 12px 10px 16px;background:#fff;border:1px solid #93c5fd;border-radius:12px;box-shadow:0 10px 30px rgb(0 0 0/.18);font-size:15px}
+.livebar.small-bar{left:auto;right:20px;transform:none;padding:6px 8px 6px 12px;font-size:13px}
+.live-dot{width:10px;height:10px;border-radius:50%;background:var(--destructive);flex:none}
+.live-tag{font-size:13px;font-weight:600;color:var(--destructive);white-space:nowrap}.live-tag::before{content:'';display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:currentColor}.live-tag.off{color:var(--muted-fg)}
+.live-tag[hidden],.deck-ctl button[hidden]{display:none}
+@media(max-width:560px){.deck-ctl{flex-wrap:wrap}.present .deck.flow .deck-stage{overflow-y:auto}}
 </style>
