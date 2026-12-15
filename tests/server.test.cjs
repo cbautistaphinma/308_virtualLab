@@ -131,7 +131,7 @@ test('lab catalog is well formed', () => {
     }
     if (lab.type === 'git') {
       assert.ok(lab.reflection && lab.tasks.length > 0 && lab.starter && lab.starter.files, lab.id + ': git labs need tasks, a reflection and starter files');
-      const tests = ['identity', 'init', 'commits', 'ignore', 'branchCommit', 'pushed', 'prMerged', 'synced'];
+      const tests = ['identity', 'init', 'commits', 'ignore', 'branchCommit', 'pushed', 'prMerged', 'synced', 'ran', 'defaultBranch', 'extensions', 'formatOnSave', 'formatted', 'live'];
       for (const task of lab.tasks) assert.ok(task.hint && task.checks.length === 1 && task.checks[0].type === 'git' && tests.includes(task.checks[0].test), lab.id + ': bad git task ' + task.text);
       continue;
     }
@@ -435,4 +435,11 @@ test('Start of the Lesson (warmup) is saved as done and never graded; sessions r
   const mod = app.COURSES_[w.subject].modules.find(m => m.n === w.module);
   for (const a of mod.activities) assert.ok(out.sessions.some(se => se.n === a.session), a.id + ': every activity in a session module needs a session');
   assert.ok(mod.activities.some(a => a.component === 'reflection'), 'the Reflection revisits the warm-up answers');
+});
+
+test('an optional activity never counts in the course grade', () => {
+  const opt = app.LABS_.find(l => l.optional);
+  assert.ok(opt, 'no optional activity');
+  const g = app.computeGrades_([opt], [{labId: opt.id, open: true, due: '2026-01-01'}], [], 0, 0, '2026-12-15');
+  assert.equal(g.final, null, 'missing optional work must not count as 0');
 });

@@ -5,9 +5,12 @@
  *   (text items may set min: words needed for auto-grade credit; default 30 for long answers, 1 for pastes)
  *   component: 'practice' (Let's Practice) | 'reflection' | 'quiz' (Wrap-Up Quiz) | 'project' (Final Project)
  *              | 'warmup' (Start of the Lesson + Try It Out: an ungraded form; status 'done'; shown again in the Reflection)
+ *   optional: true = an extra the student may do; it is graded if submitted but never counts in the course grade.
+ *   ide: true (type 'git') adds VS Code setup features: Extensions (simulated Marketplace), Settings, Save with Format On Save, Live Server.
  *   session: 1 | 2 groups the module's activities the way the school SAS runs them; module.sessions = [{n, title, minutes}].
  *   type 'git': the in-lab Git workspace (editor + terminal + Git view + simulated GitHub); starter {user, files};
- *               tasks[].checks = [{type:'git', test: identity|init|commits|ignore|branchCommit|pushed|prMerged|synced, ...}].
+ *               tasks[].checks = [{type:'git', test: identity|init|commits|ignore|branchCommit|pushed|prMerged|synced
+ *               |ran (cmd code|git)|defaultBranch|extensions (ids)|formatOnSave|formatted|live, ...}].
  *              Start of Class (attendance) is not an activity: it comes from class-session check-ins.
  *   type 'code': editor with files ['html','css','js'], optional react:true, starter, tasks[].checks, reflection.
  *   type 'form': items[] of {kind:'choice', q, choices} | {kind:'text', q, lines?} | {kind:'url', q}, optional part.
@@ -276,10 +279,46 @@ const COURSES_ = {
             refs: [['VS Code documentation', 'https://code.visualstudio.com/docs'], ['Pro Git (free book)', 'https://git-scm.com/book/en/v2', 'Chapters 1–3 cover everything in this module.'], ['GitHub Docs: About pull requests', 'https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-pull-requests'], ['GitHub Docs: Ignoring files', 'https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files'], ['GitHub Docs: About secret scanning', 'https://docs.github.com/en/code-security/secret-scanning/about-secret-scanning'], ['Conventional Commits', 'https://www.conventionalcommits.org/en/v1.0.0/']],
           },
           {
-            id: 'ite308-m2-practice1',
+            id: 'ite308-m2-setup',
             session: 1,
             component: 'practice',
             name: "Let's Practice 2.1 · Set up your developer workstation",
+            type: 'git',
+            ide: true,
+            objectives: ['Set up a professional web development environment: check VS Code and Git, configure Git, install trusted extensions, format on save and preview with Live Server.'],
+            starter: {user: 'juan-dc', files: {'index.html': '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>Clinic Booking</title>\n</head>\n<body>\n<h1>Clinic Booking</h1>\n<p>Book a check-up online.</p>\n<ul><li>Monday to Friday</li><li>8 AM to 5 PM</li></ul>\n</body>\n</html>\n'}},
+            lesson: [
+              {h: 'What you will do (about 30 minutes)', p: 'Set up the same tools a junior web developer gets on day one, inside the lab\'s workspace: it looks and works like **Visual Studio Code**, with a real-behaving terminal, an **Extensions** tab, a **Settings** tab and **Live Server**. The tasks tick themselves as you go.'},
+              {h: 'Why a professional environment matters', visual: 'dev-toolkit', caption: 'What to notice: every project in this course, up to your final project, uses this toolkit. A clean setup now saves hours later.'},
+              {h: 'Step 1 · Check your tools', p: 'Developers check versions first, because many problems come from a missing or old tool. Type these in the terminal:',
+                code: 'code --version\ngit --version'},
+              {h: 'Step 2 · Tell Git who you are', p: 'Every commit is signed with your name and email. Use the same email as your GitHub account, and make new repositories start on `main`. In this practice the workspace is **your own laptop**, so use `--global`. On a shared lab PC you would leave it out.',
+                code: 'git config --global user.name "Juan Dela Cruz"\ngit config --global user.email "juan@example.com"\ngit config --global init.defaultBranch main\ngit config --global --list'},
+              {h: 'Step 3 · Install three extensions, safely', p: 'Open the **Extensions** tab and search. Install **Live Server** (Ritwick Dey), **Prettier - Code formatter** (Prettier) and **GitLens** (GitKraken). Then check them from the terminal with `code --list-extensions`.',
+                note: {k: 'warn', t: 'The Marketplace has look-alikes. Check the **publisher name**, the **install count** and the blue **verified** check before installing. Extensions run with your permissions: a fake one can read your files and passwords. If VS Code asks whether you trust a publisher you do not know, choose **Cancel**.'}},
+              {h: 'Step 4 · Format On Save', p: 'In **Settings**, turn on **Editor: Format On Save** and set **Editor: Default Formatter** to Prettier. Open `index.html` (it is messy on purpose) and press **Ctrl+S**. Prettier tidies it the moment you save.',
+                note: {k: 'industry', t: 'Teams agree on one formatter so code reviews talk about logic, not spaces. Many repositories include a `.prettierrc` file so every developer formats the same way.'}},
+              {h: 'Step 5 · Live Server', p: 'Click **Go Live** in the blue status bar. Your page opens at `http://127.0.0.1:5500` and reloads every time you save. Change the heading, press Ctrl+S, and watch the preview update.'},
+              {h: 'On your own laptop', p: 'Do the same on your own computer when you can: install VS Code from `code.visualstudio.com` and Git from `git-scm.com` (on Windows keep the defaults; tick **Add to PATH**). Open the terminal with **Terminal → New Terminal** (or `Ctrl` + backtick) and run the same commands. The activity **Optional · Install the same tools on your laptop** lets you show your instructor the real output.'},
+            ],
+            tasks: [
+              {text: 'Check that VS Code is installed: run `code --version`.', hint: 'Click the terminal box at the bottom, type `code --version` and press Enter.', checks: [{type: 'git', test: 'ran', cmd: 'code'}]},
+              {text: 'Check that Git is installed: run `git --version`.', hint: 'Type `git --version` and press Enter.', checks: [{type: 'git', test: 'ran', cmd: 'git'}]},
+              {text: 'Tell Git who you are: set `user.name` and `user.email`.', hint: '`git config --global user.name "Juan Dela Cruz"` then `git config --global user.email "juan@example.com"`.', checks: [{type: 'git', test: 'identity'}]},
+              {text: 'Make new repositories start on `main`: set `init.defaultBranch`.', hint: '`git config --global init.defaultBranch main`', checks: [{type: 'git', test: 'defaultBranch'}]},
+              {text: 'Install **Live Server**, **Prettier** and **GitLens** from their verified publishers, and no look-alikes.', hint: 'Extensions tab → search → check the publisher has the blue ✓ → Install. If you installed a look-alike, select it and click Uninstall.', checks: [{type: 'git', test: 'extensions', ids: ['ritwickdey.LiveServer', 'esbenp.prettier-vscode', 'eamodio.gitlens']}]},
+              {text: 'Turn on **Format On Save** with Prettier as the default formatter.', hint: 'Settings tab → tick Editor: Format On Save → choose Prettier - Code formatter under Editor: Default Formatter.', checks: [{type: 'git', test: 'formatOnSave'}]},
+              {text: 'Open `index.html` and save it with **Ctrl+S** so Prettier formats it.', hint: 'Editor tab → click in the code → press Ctrl+S (Cmd+S on a Mac) or the Save button.', checks: [{type: 'git', test: 'formatted'}]},
+              {text: 'Preview the page with Live Server: click **Go Live**.', hint: 'Install Live Server first; then Go Live appears at the right of the blue status bar.', checks: [{type: 'git', test: 'live'}]},
+            ],
+            reflection: 'Which of today\'s setup steps would have saved you the most time in your past projects, and why? How did you decide whether an extension was safe to install?',
+          },
+          {
+            id: 'ite308-m2-practice1',
+            session: 1,
+            optional: true,
+            component: 'practice',
+            name: "Optional · Install the same tools on your laptop",
             type: 'form',
             objectives: ['Install and configure Visual Studio Code, Git and the extensions a web developer uses every day.'],
             lesson: [

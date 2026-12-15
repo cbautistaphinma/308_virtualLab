@@ -759,4 +759,35 @@ dialog.present[open]{display:flex;flex-direction:column}.present .dlg-head{margi
 .gh-mergebox,.gh-merged{border:1px solid #d1d9e0;border-radius:6px;padding:12px;margin-top:12px}.gh-merged{border-color:#c297ff;background:#fbefff}
 @media(max-width:1100px){.gws-grid{grid-template-columns:170px minmax(0,1fr);grid-template-rows:380px 260px auto;grid-template-areas:"exp main" "term term" "git git";height:auto}.gws-git{border-left:0;border-top:1px solid var(--g-line)}}
 @media(max-width:640px){.gws-grid{grid-template-columns:1fr;grid-template-rows:auto 360px 260px auto;grid-template-areas:"exp" "main" "term" "git"}.gws-exp{max-height:180px}.gws-places{grid-template-columns:1fr}}
+
+/* Git workspace: setup mode (Extensions, Settings, Live Server) */
+.gws-pane{flex:1;overflow:auto;padding:10px 14px;min-height:0}.gws-pane[hidden]{display:none}
+.gws-tabrow{display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--g-line);padding-right:10px}.gws-tabrow .gws-tab{border:0;flex:1}
+.gws-savemsg{font-size:11.5px;color:#73c991}
+.gws-search{height:30px;background:#2d2d2d;border-color:#3c3c3c;color:#fff;font-size:13px;margin-bottom:8px}
+.gws-extwrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:12px}
+.gws-extlist{display:flex;flex-direction:column;gap:2px}
+.gws-ext{display:flex;align-items:center;gap:10px;height:auto;padding:7px 8px;background:none;border:0;border-radius:4px;box-shadow:none;color:var(--g-fg);font-weight:400;text-align:left;justify-content:flex-start;white-space:normal}
+.gws-ext:hover{background:#2a2d2e}.gws-ext.on{background:#04395e}
+.gws-exticon{width:30px;height:30px;flex:none;border-radius:6px;background:#3a3d41;display:grid;place-items:center;font-weight:700;color:#fff}.gws-exticon.big{width:52px;height:52px;font-size:22px}
+.gws-extmeta{display:flex;flex-direction:column;flex:1}.gws-extmeta b{font-size:13px;color:#fff;font-weight:600}.gws-extmeta small{font-size:11.5px;color:var(--g-dim)}
+.gws-verified{color:#3794ff;font-weight:600}.gws-unver{color:#f48771}
+.gws-inst{font-size:11px;color:var(--g-dim)}
+.gws-extdetail{border-left:1px solid var(--g-line);padding-left:12px;font-size:13px}
+.gws-exthead{display:flex;gap:12px;margin-bottom:8px}.gws-exthead h4{margin:0;color:#fff;font-size:15px}.gws-exthead p{margin:2px 0;font-size:12px}
+.gws-dim{color:var(--g-dim)}
+.gws-blue{height:28px;padding:0 12px;font-size:12.5px;background:#0078d4;color:#fff;border:0}.gws-blue:hover{background:#026ec1}
+.gws-trust{background:#252526;border:1px solid #454545;border-radius:6px;padding:10px 12px;font-size:12.5px}.gws-trust p{margin:6px 0 10px;color:var(--g-dim)}
+.gws-seth{margin:2px 0 10px;color:#fff;font-size:14px}
+.gws-set{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid var(--g-line);margin:0}
+.gws-set span{display:flex;flex-direction:column}.gws-set b{font-size:13px;color:#fff;font-weight:600}.gws-set small{font-size:12px;color:var(--g-dim)}
+.gws-set input[type=checkbox]{width:18px;height:18px;flex:none}
+.gws-set select{width:220px;height:28px;background:#3c3c3c;color:#fff;border-color:#3c3c3c;font-size:12.5px}
+.gws-prev{padding:0;display:flex;flex-direction:column}
+.gws-prevbar{display:flex;justify-content:space-between;gap:10px;padding:6px 12px;background:#f1f3f4;color:#202124;font:12px var(--mono)}.gws-prevbar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.gws-prevbar .gws-dim{color:#5f6368;font-family:var(--font)}
+.gws-frame{flex:1;width:100%;border:0;background:#fff;min-height:240px}
+.gws-status{display:flex;align-items:center;gap:14px;height:24px;padding:0 10px;background:#007acc;color:#fff;font-size:12px}
+.gws-spacer{flex:1}
+.gws-golive{height:22px;padding:0 8px;background:none;border:0;box-shadow:none;color:#fff;font-size:12px;font-weight:500}.gws-golive:hover{background:#ffffff26}.gws-golive[hidden]{display:none}
+@media(max-width:800px){.gws-extwrap{grid-template-columns:1fr}.gws-extdetail{border-left:0;padding-left:0}}
 </style>

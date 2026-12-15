@@ -2332,10 +2332,47 @@ function formView(lab, answers, opts) {
 // Git. Commands print what Git 2.4x prints. The whole state is saved as JSON in the submission's HTML cell.
 const GIT_MAX_COMMITS = 40, GIT_MAX_FILE = 6000, GIT_HOST = 'LAB-PC';
 const GIT_BAD_MSG = /^(update[sd]?|changes?|fix(es|ed)?|commit|wip|asdf+|test|final|edit(s|ed)?|save[sd]?|\.+)$/i;
+// Simulated VS Code Marketplace for the setup practice: the real extensions plus look-alikes from unverified publishers.
+const GIT_MARKET = [
+  {id: 'ritwickdey.LiveServer', name: 'Live Server', pub: 'Ritwick Dey', verified: true, installs: '60M+', desc: 'Launch a local development server with live reload for static and dynamic pages.'},
+  {id: 'esbenp.prettier-vscode', name: 'Prettier - Code formatter', pub: 'Prettier', verified: true, installs: '50M+', desc: 'Code formatter using prettier.'},
+  {id: 'eamodio.gitlens', name: 'GitLens — Git supercharged', pub: 'GitKraken', verified: true, installs: '40M+', desc: 'See who changed each line and when, right in the editor.'},
+  {id: 'dbaeumer.vscode-eslint', name: 'ESLint', pub: 'Microsoft', verified: true, installs: '40M+', desc: 'Integrates ESLint JavaScript into VS Code.'},
+  {id: 'prettier-tools-free.prettier-pro', name: 'Prettier Code Formatter PRO', pub: 'prettier-tools-free', verified: false, installs: '2.1K', desc: 'Formats code 10x faster + speeds up your PC! Free premium unlock.'},
+  {id: 'webdev-free.live-server-plus', name: 'Live Server Plus Premium', pub: 'webdev-free', verified: false, installs: '850', desc: 'Live Server with FREE premium features. No account needed.'},
+];
+const GIT_PRETTIER = 'esbenp.prettier-vscode';
+/** A small Prettier-like HTML formatter: one element per line, two-space indent, short text kept inline. */
+function gitFormatHtml(src) {
+  const VOID = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/i;
+  const toks = String(src).match(/<!--[\s\S]*?-->|<[^>]+>|[^<]+/g) || [];
+  const out = []; let depth = 0;
+  const pad = () => '  '.repeat(Math.max(0, depth));
+  const name = t => (t.match(/^<\/?\s*([\w-]+)/) || [])[1] || '';
+  for (let i = 0; i < toks.length; i++) {
+    let t = toks[i];
+    if (!t.startsWith('<')) { const x = t.replace(/\s+/g, ' ').trim(); if (x) out.push(pad() + x); continue; }
+    t = t.replace(/\s+/g, ' ');
+    if (/^<!doctype/i.test(t)) { out.push('<!doctype html>'); continue; }
+    if (t.startsWith('<!--')) { out.push(pad() + t); continue; }
+    if (t.startsWith('</')) { depth--; out.push(pad() + t); continue; }
+    const n = name(t);
+    if (VOID.test(n) || t.endsWith('/>')) { out.push(pad() + t); continue; }
+    const text = toks[i + 1], close = toks[i + 2];
+    if (text != null && !text.startsWith('<') && close && close.startsWith('</') && name(close) === n && text.trim().length <= 60) {
+      out.push(pad() + t + text.replace(/\s+/g, ' ').trim() + close); i += 2; continue;
+    }
+    if (close === undefined && text && text.startsWith('</') && name(text) === n) { out.push(pad() + t + text); i++; continue; }
+    if (text && text.startsWith('</') && name(text) === n) { out.push(pad() + t + text); i++; continue; }
+    out.push(pad() + t); depth++;
+  }
+  return out.join('\n') + '\n';
+}
 function gitNew(lab) {
   const st = lab.starter || {};
   const files = Object.assign({}, st.files || {});
   return {v: 1, user: st.user || 'student', files, open: Object.keys(files)[0] || '', cfg: {}, repo: false, head: 'main', refs: {},
+    ran: {}, ext: [], settings: {formatOnSave: false, formatter: ''}, formatted: false, live: false,
     index: {}, commits: {}, n: 0, remote: null, gh: {created: ''}, upstream: {}, pushedEver: {}, prs: [], merging: null, out: [], cmds: []};
 }
 function gitPack(S) {
@@ -2738,7 +2775,7 @@ function gitEngine(S) {
   function git(args) {
     const sub = args[0], rest = args.slice(1);
     if (!sub || sub === '--help' || sub === 'help') return HELP();
-    if (sub === '--version' || sub === 'version') return ['git version 2.47.1.windows.1'];
+    if (sub === '--version' || sub === 'version') { S.ran = S.ran || {}; S.ran.git = true; return ['git version 2.47.1.windows.1']; }
     if (sub === 'config') {
       const a = rest.filter(x => x !== '--global' && x !== '--local');
       if (a[0] === '--list' || a[0] === '-l') return Object.entries({'user.name': S.cfg.name, 'user.email': S.cfg.email, 'init.defaultbranch': S.cfg.defaultBranch}).filter(([, v]) => v).map(([k, v]) => k + '=' + v);
@@ -2829,7 +2866,21 @@ function gitEngine(S) {
     if (cmd === 'mv' || cmd === 'ren') { const [a, b] = rest; if (!(a in S.files)) return [L("mv: cannot stat '" + a + "': No such file or directory", 'r')]; if (!validName(b || '')) return [L('mv: invalid target name', 'r')]; S.files[b] = S.files[a]; delete S.files[a]; if (S.open === a) S.open = b; return []; }
     if (cmd === 'echo') return [rest.join(' ')];
     if (cmd === 'mkdir') return [L('No folders needed here: name a file with a path, for example touch css/style.css', 'y')];
-    if (cmd === 'code') { const f = rest[0]; if (f && f !== '.' && f in S.files) S.open = f; return []; }
+    if (cmd === 'code') {
+      S.ran = S.ran || {}; S.ext = S.ext || [];
+      if (rest[0] === '--version' || rest[0] === '-v') { S.ran.code = true; return ['1.96.2', 'fabd6a6b30b49f79a7aba0f2ad9df9b399473380', 'x64']; }
+      if (rest[0] === '--list-extensions') { S.ran.list = true; return S.ext.slice().sort(); }
+      if (rest[0] === '--install-extension') {
+        const x = GIT_MARKET.find(m => m.id.toLowerCase() === String(rest[1] || '').toLowerCase());
+        if (!x) return [L("Extension '" + (rest[1] || '') + "' not found.", 'r'), L('Use the publisher.name ID shown in the Extensions tab, e.g. esbenp.prettier-vscode', 'y')];
+        if (!x.verified) return ['Installing extensions...', L("Publisher '" + x.pub + "' is not verified. Install it from the Extensions tab, where VS Code asks whether you trust the publisher.", 'y')];
+        if (!S.ext.includes(x.id)) S.ext.push(x.id);
+        return ['Installing extensions...', "Extension '" + x.id + "' v" + (x.id.length % 9 + 1) + '.' + (x.name.length % 20) + '.0 was successfully installed.'];
+      }
+      if (rest[0] === '--uninstall-extension') { const id = String(rest[1] || ''); const had = S.ext.some(e => e.toLowerCase() === id.toLowerCase()); S.ext = S.ext.filter(e => e.toLowerCase() !== id.toLowerCase()); return had ? ['Uninstalling ' + id + '...', "Extension '" + id + "' was successfully uninstalled!"] : [L("Extension '" + id + "' is not installed.", 'r')]; }
+      const f = rest[0]; if (f && f !== '.' && f in S.files) S.open = f; return [];
+    }
+    if (cmd === 'node') return rest[0] === '--version' || rest[0] === '-v' ? ['v22.12.0'] : [L('Node.js is installed, but this practice does not run scripts. You will use Node from Module 6.', 'y')];
     if (cmd === 'cd') return rest[0] && rest[0] !== '.' && rest[0] !== '~/clinic-booking' ? [L('This workspace stays in the clinic-booking folder.', 'y')] : [];
     if (cmd === 'history') return S.cmds.map((c, i) => String(i + 1).padStart(4) + '  ' + c);
     if (cmd === 'whoami') return ['student'];
@@ -2848,7 +2899,16 @@ function gitCheck(lab, S) {
   (lab.tasks || []).forEach(t => {
     const c = (t.checks || [])[0] || {};
     let ok = false, w = '';
-    if (c.test === 'identity') { ok = Boolean(S.cfg.name && S.cfg.email); w = !S.cfg.name ? '`git config user.name` is not set yet.' : 'Your name is set; `user.email` is not.'; }
+    if (c.test === 'ran') { ok = Boolean((S.ran || {})[c.cmd]); w = 'Type `' + (c.cmd === 'code' ? 'code --version' : 'git --version') + '` in the terminal and press Enter.'; }
+    else if (c.test === 'defaultBranch') { ok = String(S.cfg.defaultBranch || '').toLowerCase() === 'main'; w = 'Set it with `git config --global init.defaultBranch main`.'; }
+    else if (c.test === 'extensions') {
+      const need = c.ids || [], have = S.ext || [], miss = need.filter(id => !have.includes(id)), bad = have.map(id => GIT_MARKET.find(m => m.id === id)).filter(m => m && !m.verified);
+      ok = !miss.length && !bad.length;
+      w = bad.length ? '"' + bad[0].name + '" comes from an unverified publisher (' + bad[0].pub + '). Uninstall it: it is a look-alike, not the real extension.' : 'Still missing: ' + miss.map(id => (GIT_MARKET.find(m => m.id === id) || {}).name || id).join(', ') + '.';
+    } else if (c.test === 'formatOnSave') { const st = S.settings || {}; ok = Boolean(st.formatOnSave && st.formatter === GIT_PRETTIER); w = !st.formatOnSave ? 'Turn on **Editor: Format On Save** in the Settings tab.' : 'Set **Editor: Default Formatter** to Prettier (install Prettier first).'; }
+    else if (c.test === 'formatted') { ok = Boolean(S.formatted); w = 'Open `index.html` and press **Ctrl+S** (or Save) after turning on Format On Save with Prettier.'; }
+    else if (c.test === 'live') { ok = Boolean(S.live); w = 'Install Live Server, then click **Go Live** in the blue status bar.'; }
+    else if (c.test === 'identity') { ok = Boolean(S.cfg.name && S.cfg.email); w = !S.cfg.name ? '`git config user.name` is not set yet.' : 'Your name is set; `user.email` is not.'; }
     else if (c.test === 'init') { ok = S.repo; w = 'The folder is not a repository yet.'; }
     else if (c.test === 'commits') {
       const good = onMain.filter(x => !weak(x));
@@ -2888,6 +2948,7 @@ function gitWorkspace(lab, files, opts) {
   let S = null;
   try { S = files.html ? gitUnpack(JSON.parse(files.html)) : null; } catch (e) { S = null; }
   if (!S || S.v !== 1) S = gitNew(lab);
+  S.ran = S.ran || {}; S.ext = S.ext || []; S.settings = S.settings || {formatOnSave: false, formatter: ''};
   let E = gitEngine(S);
   const editable = Boolean(opts.editable);
   const persist = () => { files.html = JSON.stringify(gitPack(S)); opts.onChange && opts.onChange(); };
@@ -2943,7 +3004,82 @@ function gitWorkspace(lab, files, opts) {
     S.files[S.open] = area.value.slice(0, GIT_MAX_FILE);
     clearTimeout(typing); typing = setTimeout(() => { paint(); persist(); }, 350);
   };
-  area.onkeydown = e => { if (e.key === 'Tab') { e.preventDefault(); const p = area.selectionStart; area.setRangeText('  ', p, area.selectionEnd, 'end'); area.oninput(); } };
+  area.onkeydown = e => {
+    if (e.key === 'Tab') { e.preventDefault(); const p = area.selectionStart; area.setRangeText('  ', p, area.selectionEnd, 'end'); area.oninput(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveFile(); }
+  };
+  const ide = Boolean(lab.ide);
+  const saveMsg = h('span', {class: 'gws-savemsg', 'aria-live': 'polite'});
+  function saveFile() {
+    if (!editable || !S.open) return;
+    clearTimeout(typing);
+    S.files[S.open] = area.value.slice(0, GIT_MAX_FILE);
+    const st = S.settings || {};
+    let msg = 'Saved';
+    if (ide && st.formatOnSave && /\.html?$/.test(S.open)) {
+      if (st.formatter === GIT_PRETTIER && (S.ext || []).includes(GIT_PRETTIER)) { S.files[S.open] = gitFormatHtml(S.files[S.open]); S.formatted = true; msg = 'Saved · formatted by Prettier'; }
+      else msg = "Saved · there is no formatter for 'html' files installed";
+    }
+    saveMsg.textContent = msg; setTimeout(() => { if (saveMsg.textContent === msg) saveMsg.textContent = ''; }, 3500);
+    const pos = area.selectionStart; loadEditor(); area.setSelectionRange(Math.min(pos, area.value.length), Math.min(pos, area.value.length));
+    if (S.live) drawPreview();
+    paint(); persist();
+  }
+  // Extensions (simulated Marketplace), Settings and Live Server preview: the setup practice (lab.ide)
+  const extPane = h('div', {class: 'gws-pane'}), setPane = h('div', {class: 'gws-pane'}), prevPane = h('div', {class: 'gws-pane gws-prev'});
+  let extQuery = '', extPick = null;
+  function drawExt() {
+    const q = h('input', {class: 'gws-search', placeholder: 'Search Extensions in Marketplace', value: extQuery, 'aria-label': 'Search extensions',
+      oninput: e => { extQuery = e.target.value; drawList(); }});
+    const list = h('div', {class: 'gws-extlist'}), detail = h('div', {class: 'gws-extdetail'});
+    function drawList() {
+      const t = extQuery.trim().toLowerCase();
+      const items = GIT_MARKET.filter(m => !t || (m.name + ' ' + m.pub + ' ' + m.id).toLowerCase().includes(t));
+      list.replaceChildren(...items.map(m => h('button', {type: 'button', class: 'gws-ext' + (extPick === m.id ? ' on' : ''), onclick: () => { extPick = m.id; drawList(); drawDetail(); }},
+        h('span', {class: 'gws-exticon'}, m.name[0]), h('span', {class: 'gws-extmeta'}, h('b', {}, m.name), h('small', {}, m.pub, m.verified ? h('span', {class: 'gws-verified', title: 'Verified publisher'}, ' ✓') : null, ' · ⤓ ' + m.installs)),
+        (S.ext || []).includes(m.id) ? h('span', {class: 'gws-inst'}, 'Installed') : null)));
+    }
+    function drawDetail() {
+      const m = GIT_MARKET.find(x => x.id === extPick);
+      if (!m) { detail.replaceChildren(h('p', {class: 'gws-empty'}, 'Click an extension to see its details.')); return; }
+      const has = (S.ext || []).includes(m.id);
+      const act = h('div', {class: 'row'});
+      const install = () => { S.ext = (S.ext || []).concat(m.id); paint(); persist(); drawList(); drawDetail(); if (m.id === GIT_PRETTIER) drawSettings(); };
+      if (has) act.append(h('button', {type: 'button', class: 'gws-iconbtn', disabled: !editable, onclick: () => { S.ext = S.ext.filter(e => e !== m.id); if (m.id === 'ritwickdey.LiveServer') S.live = false; paint(); persist(); drawList(); drawDetail(); }}, 'Uninstall'));
+      else if (m.verified) act.append(h('button', {type: 'button', class: 'gws-blue', disabled: !editable, onclick: install}, 'Install'));
+      else act.append(h('button', {type: 'button', class: 'gws-blue', disabled: !editable, onclick: () => {
+        act.replaceChildren(h('div', {class: 'gws-trust'}, h('b', {}, "Do you trust the publisher '" + m.pub + "'?"),
+          h('p', {}, 'This publisher is not verified by Microsoft. Extensions run with your permissions and can read your files and passwords.'),
+          h('div', {class: 'row'}, h('button', {type: 'button', class: 'gws-iconbtn', onclick: install}, 'Trust Publisher & Install'), h('button', {type: 'button', class: 'gws-blue', onclick: drawDetail}, 'Cancel'))));
+      }}, 'Install'));
+      detail.replaceChildren(h('div', {class: 'gws-exthead'}, h('span', {class: 'gws-exticon big'}, m.name[0]), h('div', {}, h('h4', {}, m.name),
+        h('p', {}, m.pub, m.verified ? h('span', {class: 'gws-verified'}, ' ✓ verified') : h('span', {class: 'gws-unver'}, ' · not verified'), ' · ⤓ ' + m.installs + ' installs'),
+        h('p', {class: 'gws-dim'}, 'ID: ' + m.id))), h('p', {}, m.desc), act);
+    }
+    drawList(); drawDetail();
+    extPane.replaceChildren(q, h('div', {class: 'gws-extwrap'}, list, detail));
+  }
+  function drawSettings() {
+    const st = S.settings = S.settings || {formatOnSave: false, formatter: ''};
+    const set = (k, v) => { st[k] = v; paint(); persist(); drawSettings(); };
+    const hasPrettier = (S.ext || []).includes(GIT_PRETTIER);
+    setPane.replaceChildren(h('h4', {class: 'gws-seth'}, 'User Settings'),
+      h('label', {class: 'gws-set'}, h('span', {}, h('b', {}, 'Editor: Format On Save'), h('small', {}, 'Format a file on save. A formatter must be available.')),
+        h('input', {type: 'checkbox', checked: st.formatOnSave, disabled: !editable, onchange: e => set('formatOnSave', e.target.checked)})),
+      h('label', {class: 'gws-set'}, h('span', {}, h('b', {}, 'Editor: Default Formatter'), h('small', {}, hasPrettier ? 'Defines the formatter that is used for all files.' : 'Install Prettier in the Extensions tab to choose it here.')),
+        h('select', {disabled: !editable, onchange: e => set('formatter', e.target.value)}, h('option', {value: ''}, 'None'),
+          hasPrettier ? h('option', {value: GIT_PRETTIER, selected: st.formatter === GIT_PRETTIER}, 'Prettier - Code formatter') : null)),
+      h('label', {class: 'gws-set'}, h('span', {}, h('b', {}, 'Files: Auto Save'), h('small', {}, 'In this workspace your typing is kept as you go; Ctrl+S runs Format On Save.')), h('select', {disabled: true}, h('option', {}, 'afterDelay'))));
+  }
+  function drawPreview() {
+    const html = S.files['index.html'] || '<p>No index.html in this folder.</p>';
+    prevPane.replaceChildren(h('div', {class: 'gws-prevbar'}, h('span', {}, 'http://127.0.0.1:5500/index.html'), h('span', {class: 'gws-dim'}, 'Live Server · reloads when you save')),
+      h('iframe', {class: 'gws-frame', sandbox: '', title: 'Live Server preview', srcdoc: html}));
+  }
+  const goLive = h('button', {type: 'button', class: 'gws-golive', disabled: !editable, onclick: () => {
+    if (!(S.ext || []).includes('ritwickdey.LiveServer')) return;
+    S.live = !S.live; paint(); persist(); if (S.live) { drawPreview(); setMain('preview'); } else setMain('editor');
+  }});
   function loadEditor() {
     const has = S.open && S.open in S.files;
     area.value = has ? S.files[S.open] : ''; area.disabled = !has;
@@ -2956,17 +3092,27 @@ function gitWorkspace(lab, files, opts) {
   const gh = h('div', {class: 'gws-gh'});
   let ghView = {page: 'code', branch: 'main', pr: 0};
   const mainTabs = h('div', {class: 'gws-maintabs', role: 'tablist'});
-  const edPane = h('div', {class: 'gws-edpane'}, tab, area);
+  const edPane = h('div', {class: 'gws-edpane'}, h('div', {class: 'gws-tabrow'}, tab, ide ? h('button', {type: 'button', class: 'gws-iconbtn', disabled: !editable, onclick: saveFile}, 'Save (Ctrl+S)') : null, saveMsg), area);
   let mainTab = 'editor';
   function setMain(t) {
     mainTab = t;
-    mainTabs.replaceChildren(...[['editor', 'Editor'], ['github', 'GitHub (simulated)']].map(([k, label]) =>
+    const tabs = ide ? [['editor', 'Editor'], ['ext', 'Extensions'], ['settings', 'Settings']].concat(S.live ? [['preview', 'Live preview']] : []) : [['editor', 'Editor'], ['github', 'GitHub (simulated)']];
+    mainTabs.replaceChildren(...tabs.map(([k, label]) =>
       h('button', {type: 'button', role: 'tab', 'aria-selected': String(k === mainTab), onclick: () => setMain(k)}, label)));
-    edPane.hidden = t !== 'editor'; gh.hidden = t !== 'github';
+    edPane.hidden = t !== 'editor'; gh.hidden = t !== 'github'; extPane.hidden = t !== 'ext'; setPane.hidden = t !== 'settings'; prevPane.hidden = t !== 'preview';
     if (t === 'github') drawGh();
+    if (t === 'ext') drawExt();
+    if (t === 'settings') drawSettings();
+    if (t === 'preview') drawPreview();
   }
+  const status = h('div', {class: 'gws-status'});
   function paint() {
     E = gitEngine(S);
+    const liveOk = (S.ext || []).includes('ritwickdey.LiveServer');
+    goLive.textContent = S.live ? '⦿ Port : 5500' : '⚡ Go Live'; goLive.hidden = !ide || !liveOk;
+    status.replaceChildren(...[h('span', {}, S.repo ? '⑂ ' + S.head : 'No repository'), h('span', {class: 'gws-spacer'}),
+      ide && (S.settings || {}).formatter === GIT_PRETTIER ? h('span', {}, '✓ Prettier') : null, goLive].filter(Boolean));
+    if (mainTab === 'preview' && !S.live) setMain('editor');
     ps.replaceChildren(...seg(promptSegs()), ' $');
     const c = E.changes(), staged = new Map(c.staged.map(([k, f]) => [f, k])), unst = new Map(c.unstaged.map(([k, f]) => [f, k]));
     fileList.replaceChildren(...Object.keys(S.files).sort().map(f => {
@@ -3126,15 +3272,16 @@ function gitWorkspace(lab, files, opts) {
     drawOut(); paint(); loadEditor(); persist(); toast('Workspace reset.');
   }}, 'Start over');
   const el = h('div', {class: 'gws'},
-    h('div', {class: 'gws-title'}, h('span', {}, 'clinic-booking — Visual Studio Code'), h('span', {class: 'gws-badge'}, 'Lab workspace · behaves like real Git'), resetBtn),
+    h('div', {class: 'gws-title'}, h('span', {}, 'clinic-booking — Visual Studio Code'), h('span', {class: 'gws-badge'}, ide ? 'Lab workspace · behaves like VS Code' : 'Lab workspace · behaves like real Git'), resetBtn),
     h('div', {class: 'gws-grid'},
       h('aside', {class: 'gws-exp'}, h('div', {class: 'gws-h'}, 'Explorer', newBtn), h('div', {class: 'gws-proj'}, 'CLINIC-BOOKING'), newRow, fileList,
         h('p', {class: 'gws-legend'}, 'U untracked · M modified · A staged · I ignored')),
-      h('section', {class: 'gws-main'}, mainTabs, edPane, gh),
+      h('section', {class: 'gws-main'}, mainTabs, edPane, gh, extPane, setPane, prevPane),
       h('aside', {class: 'gws-git'}, h('div', {class: 'gws-h'}, 'Git view'), places, h('div', {class: 'gws-h'}, 'Commit graph'), graph),
       h('section', {class: 'gws-term'}, h('div', {class: 'gws-h'}, 'Terminal · bash'), out, h('label', {class: 'gws-line'}, ps, input))),
+    status,
     !editable && S.cmds.length ? h('details', {class: 'gws-hist'}, h('summary', {}, 'All ' + S.cmds.length + ' commands typed'), h('ol', {}, S.cmds.map(c => h('li', {}, h('code', {}, c))))) : null);
-  if (!S.out.length) S.out.push(L0('This is the clinic-booking folder. Type help to see the commands, or start with: git config user.name "Your Name"'));
+  if (!S.out.length) S.out.push(L0(ide ? 'This is VS Code\'s terminal in the clinic-booking folder. Start by checking your tools: code --version' : 'This is the clinic-booking folder. Type help to see the commands, or start with: git config user.name "Your Name"'));
   function L0(t) { return {t, c: 'd'}; }
   drawOut(); setMain('editor'); paint(); loadEditor();
   out.onclick = () => input.focus();

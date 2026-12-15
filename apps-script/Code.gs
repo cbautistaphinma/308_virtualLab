@@ -248,7 +248,7 @@ function labById_(labId) {
 
 function labSummary_(lab) {
   return {id: lab.id, subject: lab.subject, tag: lab.tag, type: lab.type, title: lab.title, subtitle: lab.subtitle,
-    module: lab.module, component: lab.component, video: lab.video || '', session: lab.session || 0,
+    module: lab.module, component: lab.component, video: lab.video || '', session: lab.session || 0, optional: Boolean(lab.optional),
     hasKey: lab.type === 'form' && lab.items.some(it => it.kind === 'choice'),
     choices: lab.type === 'form' ? lab.items.filter(it => it.kind === 'choice').length : 0};
 }
@@ -905,7 +905,7 @@ function computeGrades_(labs, assignments, subs, held, attended, todayKey) {
   const comps = {};
   ['practice', 'reflection', 'quiz', 'project'].forEach(c => {
     const scores = [];
-    labs.filter(l => l.component === c).forEach(l => {
+    labs.filter(l => l.component === c && !l.optional).forEach(l => {
       const a = assignments.find(x => x.labId === l.id);
       if (!a) return;
       const s = subs.find(x => x.labId === l.id);
