@@ -4,6 +4,10 @@
  * Activity fields: id (unique, never change after students start), component, name, type, + content.
  *   (text items may set min: words needed for auto-grade credit; default 30 for long answers, 1 for pastes)
  *   component: 'practice' (Let's Practice) | 'reflection' | 'quiz' (Wrap-Up Quiz) | 'project' (Final Project)
+ *              | 'warmup' (Start of the Lesson + Try It Out: an ungraded form; status 'done'; shown again in the Reflection)
+ *   session: 1 | 2 groups the module's activities the way the school SAS runs them; module.sessions = [{n, title, minutes}].
+ *   type 'git': the in-lab Git workspace (editor + terminal + Git view + simulated GitHub); starter {user, files};
+ *               tasks[].checks = [{type:'git', test: identity|init|commits|ignore|branchCommit|pushed|prMerged|synced, ...}].
  *              Start of Class (attendance) is not an activity: it comes from class-session check-ins.
  *   type 'code': editor with files ['html','css','js'], optional react:true, starter, tasks[].checks, reflection.
  *   type 'form': items[] of {kind:'choice', q, choices} | {kind:'text', q, lines?} | {kind:'url', q}, optional part.
@@ -15,9 +19,12 @@
  *   {type:'click', sel, then:{sel, match}}  click an element, then some element's text matches
  */
 const WEIGHTS_ = {start: 5, practice: 35, reflection: 15, quiz: 15, project: 30};
-const COMPONENTS_ = {lesson: 'Lesson', start: 'Start of Class', practice: "Let's Practice", reflection: 'Reflection',
+const COMPONENTS_ = {lesson: 'Lesson', warmup: 'Start of Lesson', start: 'Start of Class', practice: "Let's Practice", reflection: 'Reflection',
   quiz: 'Wrap-Up Quiz', project: 'Final Project'};
 const PASSING_ = 80;
+
+/** Module 2 Session 2 Try It Out: AI-generated code students review before the lesson (shown in the warm-up and its item). */
+const M2_AI_LOGIN_ = '<h2>Clinic Staff Login</h2>\n<input placeholder="Username">\n<input placeholder="Password">\n<button onclick="login()">Sign in</button>\n\n<script>\n  function login() {\n    const pass = document.getElementById("password").value;\n    if (pass == "clinic2025") {\n      localStorage.setItem("role", "admin");\n      location.href = "dashboard.html";\n    }\n  }\n</script>';
 
 const COURSES_ = {
   'ITE 308': {
@@ -196,15 +203,44 @@ const COURSES_ = {
       {n: 2, title: 'Web Development Environment Setup and Ethical AI-Assisted Development',
         objectives: ['Set up a professional web development environment using Visual Studio Code, Git and GitHub.',
           'Apply responsible and ethical use of AI-assisted development tools.'],
+        sessions: [
+          {n: 1, title: 'Set up a professional development environment', minutes: 80},
+          {n: 2, title: 'Use AI coding assistants responsibly', minutes: 60},
+        ],
         activities: [
           {
+            id: 'ite308-m2-start1',
+            session: 1,
+            component: 'warmup',
+            type: 'form',
+            name: 'Start of the Lesson · Session 1: what you already know',
+            objectives: ['Recall what you already know about coding tools, saving versions and sharing files, before the lesson.'],
+            lesson: [
+              {h: 'Start of the Lesson (10 minutes)', p: 'Answer **from memory**. Do not search online yet; a wrong guess is fine. This part is not graded. You will see your answers again in the Reflection at the end of the module, where you compare them with what you learned.'},
+              {h: 'Try It Out: your starter toolkit (10 minutes)', p: 'Before the lesson, list the tools you already have for each job a developer does. Write **none** if you have nothing for a job yet; an empty row is a useful finding. If your instructor pairs you up, compare lists with your seatmate: which tools do you both have, and which job does neither of you have a tool for?'},
+            ],
+            items: [
+              {part: 'Start of the Lesson', kind: 'text', lines: 2, q: 'Which tools have you used to write code so far (for example Notepad, an online editor, VS Code)? What did you make with each one?'},
+              {kind: 'text', lines: 2, q: 'Think of a time you lost work or needed an older version of a file. How did you get it back, or why could you not?'},
+              {kind: 'text', lines: 2, q: 'From Module 1: why should your computer talk to a code-hosting site such as GitHub over HTTPS?'},
+              {kind: 'text', lines: 2, q: 'Your group shares a project by sending ZIP files over Messenger. Name two things that can go wrong.'},
+              {part: 'Try It Out · Your starter toolkit', kind: 'text', lines: 2, q: 'Code editor: which one do you have, and what does it help you do?'},
+              {kind: 'text', lines: 2, q: 'Browser and developer tools: which browser do you use, and have you opened its DevTools (F12)? What for?'},
+              {kind: 'text', lines: 2, q: 'Version control (saving the history of your project): what do you use now, if anything?'},
+              {kind: 'text', lines: 2, q: 'Online repository or team sharing: where do you keep code so others can see it?'},
+              {kind: 'text', lines: 2, q: 'Formatting or checking code: do you have any tool that tidies your code or warns you about mistakes?'},
+              {kind: 'text', lines: 2, q: 'Which job has no tool yet? Predict which tool this module will give you for it.'},
+            ],
+          },
+          {
             id: 'ite308-m2-lesson',
+            session: 1,
             component: 'lesson',
             type: 'reading',
-            name: 'Lesson · The developer\'s toolkit: VS Code, Git, GitHub and AI',
+            name: 'Lesson · The developer\'s toolkit: VS Code, Git and GitHub',
             lesson: [
-              {h: 'Why this matters', p: 'Companies do not only check whether you can code; they check whether you can work like a developer: use an editor efficiently, save your work in **Git**, share it on **GitHub** and use AI tools responsibly. These habits are the same in a two-person startup in Makati and in a global company.',
-                points: ['Set up VS Code, Git and GitHub the way professionals do', 'Use the terminal for everyday tasks', 'Save, compare and share your work with Git', 'Work on a team with branches and pull requests', 'Use AI coding assistants ethically and safely']},
+              {h: 'Why this matters', p: 'Companies do not only check whether you can code; they check whether you can work like a developer: use an editor efficiently, save your work in **Git** and share it on **GitHub**. These habits are the same in a two-person startup in Makati and in a global company.',
+                points: ['Set up VS Code, Git and GitHub the way professionals do', 'Use the terminal for everyday tasks', 'Save, compare and share your work with Git', 'Work on a team with branches and pull requests', 'Keep passwords and personal data out of your repositories']},
               {h: 'The professional toolkit', p: 'Four tools work together: an **editor** to write code, a **terminal** to run commands, **Git** to record history, and **GitHub** to share it and collaborate.',
                 visual: 'dev-toolkit', caption: 'What to notice: each tool has one job, and you will use all four in every project from now on, including your final project.'},
               {h: 'VS Code essentials', p: '**Visual Studio Code** is the most used code editor in the industry. It is free, works on Windows, macOS and Linux, and grows with **extensions**. Learn a few shortcuts early; they save hours.',
@@ -223,26 +259,25 @@ const COURSES_ = {
                 note: {k: 'warn', t: 'Bots scan public GitHub repositories for passwords and API keys within minutes of a push. If a secret is ever committed, deleting it later is not enough: change (rotate) the secret right away.'}},
               {h: 'Branches and pull requests', p: 'On a team, nobody edits `main` directly. Each change is made on a **branch**, reviewed in a **pull request (PR)** and then merged. This keeps `main` working and lets teammates catch mistakes early.',
                 visual: 'branch-pr', caption: 'What to notice: `main` stays working the whole time; the change reaches it only after review and automated checks pass.',
-                note: {k: 'industry', t: 'Most companies protect `main` so it can only change through an approved pull request, with automated tests (**CI**, for example GitHub Actions) that must pass first. You will practise this flow in 2.2.'}},
-              {h: 'AI coding assistants', p: 'Tools such as GitHub Copilot, ChatGPT, Gemini and Claude can explain code, suggest fixes and write first drafts. Used well, they make you faster. Used blindly, they produce code you cannot explain and bugs you cannot find.',
-                visual: 'ai-check', caption: 'What to notice: you stay responsible for every line. Read it, test it and be able to explain it before you submit or commit it.',
-                table: {head: ['Good use', 'Misuse'], rows: [['Explain an error message', 'Paste the whole task and submit the answer'], ['Suggest test cases', 'Submit code you cannot explain'], ['Review your code for bugs', 'Paste passwords, keys or personal data into the chat'], ['Draft, then you edit and test', 'Hide that you used AI when disclosure is required']]}},
-              {h: 'Using AI honestly and safely', p: 'Follow your school\'s academic integrity rules and your instructor\'s instructions for each activity. When AI helps, **disclose** it: which tool, what you asked, and what you changed.',
-                note: {k: 'ph', t: 'Never paste personal data (names, phone numbers, health or student records) into an AI tool. Under the Data Privacy Act, sharing it with an outside service needs a lawful basis. Use made-up sample data instead.'}},
+                note: {k: 'industry', t: 'Most companies protect `main` so it can only change through an approved pull request, with automated tests (**CI**, for example GitHub Actions) that must pass first. You will run this whole flow in the lab\'s Git workspace (2.2), then on your real GitHub account (2.3).'}},
+              {h: 'Shared computers: set your identity per project', p: 'On your own laptop, `git config --global` sets your name and email once for every project. On a **shared laboratory PC**, leave out `--global` and run the commands inside your project folder, so your commits are not signed with the previous student\'s name and theirs are not signed with yours. Sign out of GitHub in the browser and in **Windows Credential Manager** before you leave.',
+                code: '# inside your project folder on a lab PC\ngit config user.name "Juan Dela Cruz"\ngit config user.email "juan@example.com"\ngit config user.name     # check: prints your name',
+                note: {k: 'tip', t: 'If a lab PC has no Git installed, you can still practise every command in **Let\'s Practice 2.2**. The lab\'s Git workspace behaves like the real thing.'}},
             ],
-            terms: [['Terminal', 'A text window where you type commands.'], ['Repository (repo)', 'A project folder tracked by Git, with its full history.'], ['Commit', 'A saved snapshot of your project with a message.'], ['Staging area', 'Where you choose the changes for the next commit (`git add`).'], ['Remote', 'A copy of the repo on a server such as GitHub (`origin`).'], ['Branch', 'A separate line of work, so changes do not disturb `main`.'], ['Pull request', 'A request to review and merge a branch into `main`.'], ['`.gitignore`', 'A list of files Git must not track, such as `.env`.'], ['CI', 'Continuous integration: automated checks that run on every push.'], ['Disclosure', 'A note saying which AI tool you used and how.']],
+            terms: [['Terminal', 'A text window where you type commands.'], ['Repository (repo)', 'A project folder tracked by Git, with its full history.'], ['Commit', 'A saved snapshot of your project with a message.'], ['Staging area', 'Where you choose the changes for the next commit (`git add`).'], ['Remote', 'A copy of the repo on a server such as GitHub (`origin`).'], ['Branch', 'A separate line of work, so changes do not disturb `main`.'], ['Pull request', 'A request to review and merge a branch into `main`.'], ['Merge', 'Combining the commits of one branch into another.'], ['`.gitignore`', 'A list of files Git must not track, such as `.env`.'], ['CI', 'Continuous integration: automated checks that run on every push.']],
             selfcheck: [
               {q: 'You edited `index.html`, ran `git commit -m "Update"`, and the commit did not include your change. What did you forget?', choices: ['`git push`', '`git add index.html`', '`git clone`', '`git log`'], answer: 1, why: 'Only staged changes go into a commit. Run `git add` first, then `git commit`.'},
               {q: 'Which file belongs in `.gitignore`?', choices: ['`index.html`', '`README.md`', '`.env`', '`style.css`'], answer: 2, why: '`.env` holds secrets such as passwords and API keys. It must never reach GitHub.'},
               {q: 'Why do teams use branches and pull requests?', choices: ['To make Git faster', 'So changes are reviewed and tested before they reach the working `main`', 'Because GitHub charges per commit', 'To hide code from teammates'], answer: 1, why: 'A PR lets teammates and automated checks catch problems while `main` keeps working.'},
-              {q: 'An AI assistant gives you a function that works, but you do not understand it. What should you do?', choices: ['Submit it; it works', 'Ask the AI to explain it, test it yourself, and only use it once you can explain it', 'Rename the variables so it looks like yours', 'Delete the comments'], answer: 1, why: 'You are responsible for code you submit. If you cannot explain it, you cannot debug or defend it.'},
+              {q: 'You are on a shared lab PC. Which command sets your name for this project only?', choices: ['`git config --global user.name "Ana"`', '`git config user.name "Ana"` inside the project folder', '`git init --name "Ana"`', '`git push --user Ana`'], answer: 1, why: 'Without `--global`, the setting is saved in this repository only, so the next student on that PC does not commit under your name.'},
               {q: 'You committed an API key to a public repo, then deleted it in the next commit. Is the key safe now?', choices: ['Yes, it is deleted', 'No: it is still in the Git history and may already be copied, so change the key', 'Yes, if the repo is renamed', 'Only if you also delete the README'], answer: 1, why: 'Git keeps every old version, and bots scan public repos quickly. Treat the key as leaked and rotate it.'},
             ],
-            summary: ['Editor + terminal + Git + GitHub: the toolkit you will use in every project.', 'Learn a few VS Code shortcuts and let Prettier format your code.', 'Git flow: edit → `git add` → `git commit` → `git push`.', 'Write short commit messages that say what changed.', 'Keep secrets out of Git with `.gitignore`; if one leaks, rotate it.', 'Teams change code with branch → pull request → review → merge.', 'Use AI to learn and draft, never to replace understanding; disclose it and never paste personal data.'],
+            summary: ['Editor + terminal + Git + GitHub: the toolkit you will use in every project.', 'Learn a few VS Code shortcuts and let Prettier format your code.', 'Git flow: edit → `git add` → `git commit` → `git push`.', 'Write short commit messages that say what changed.', 'Keep secrets out of Git with `.gitignore`; if one leaks, rotate it.', 'Teams change code with branch → pull request → review → merge.', 'On a shared PC, set your Git identity per project and sign out when you leave.'],
             refs: [['VS Code documentation', 'https://code.visualstudio.com/docs'], ['Pro Git (free book)', 'https://git-scm.com/book/en/v2', 'Chapters 1–3 cover everything in this module.'], ['GitHub Docs: About pull requests', 'https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-pull-requests'], ['GitHub Docs: Ignoring files', 'https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files'], ['GitHub Docs: About secret scanning', 'https://docs.github.com/en/code-security/secret-scanning/about-secret-scanning'], ['Conventional Commits', 'https://www.conventionalcommits.org/en/v1.0.0/']],
           },
           {
             id: 'ite308-m2-practice1',
+            session: 1,
             component: 'practice',
             name: "Let's Practice 2.1 · Set up your developer workstation",
             type: 'form',
@@ -252,7 +287,7 @@ const COURSES_ = {
               {h: 'Why a professional environment matters', visual: 'dev-toolkit', p: 'Every project in this course, up to your final operations-improvement system, lives in a Git repository you edit in VS Code. A clean setup now saves hours later: auto-formatting keeps code readable, a live preview shows changes the moment you save, and Git lets you undo any mistake.'},
               {h: 'Step 1 · Visual Studio Code', p: 'Download it from `code.visualstudio.com` (free, Windows/macOS/Linux). On Windows, tick **Add to PATH** and **Open with Code** during setup. Then open the Command Palette (`Ctrl+Shift+P`, or `Cmd+Shift+P` on a Mac), run **Shell Command: Install \'code\' command in PATH** if you are on a Mac, and check it from a terminal:',
                 code: 'code --version'},
-              {h: 'Step 2 · Git', p: 'Windows: install **Git for Windows** from `git-scm.com` (keep the defaults; it includes Git Bash and Git Credential Manager). macOS: run `git --version` and accept the Command Line Tools prompt. Then tell Git who you are. Use the same email as your GitHub account, and make new repositories start on `main`:',
+              {h: 'Step 2 · Git', p: 'Windows: install **Git for Windows** from `git-scm.com` (keep the defaults; it includes Git Bash and Git Credential Manager). macOS: run `git --version` and accept the Command Line Tools prompt. Then tell Git who you are. Use the same email as your GitHub account, and make new repositories start on `main`. **On a shared lab PC**, leave out `--global` and run the two identity commands inside your project folder instead.',
                 code: 'git --version\ngit config --global user.name "Juan Dela Cruz"\ngit config --global user.email "you@example.com"\ngit config --global init.defaultBranch main\ngit config --global --list'},
               {h: 'Step 3 · Extensions', p: 'In VS Code open **Extensions** (`Ctrl+Shift+X`) and install: **Live Server** (opens your page in the browser and reloads on save), **Prettier** (formats HTML/CSS/JS on save; turn on **Format On Save** in Settings), and **GitLens** (shows who changed each line and when). List what you installed:',
                 code: 'code --list-extensions'},
@@ -271,10 +306,41 @@ const COURSES_ = {
             ],
           },
           {
+            id: 'ite308-m2-gitlab',
+            session: 1,
+            component: 'practice',
+            name: "Let's Practice 2.2 · Git workspace: commit, branch, pull request, merge",
+            type: 'git',
+            objectives: ['Use Git the way a development team does: commit with clear messages, keep secrets out, branch, push, merge through a pull request and pull.'],
+            starter: {user: 'juan-dc', files: {'index.html': '<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <title>Clinic Booking</title>\n</head>\n<body>\n  <h1>Clinic Booking</h1>\n</body>\n</html>\n'}},
+            lesson: [
+              {h: 'What you will do (about 40 minutes)', p: 'You get a workspace that looks and works like **VS Code with its terminal**, a **Git view** that draws your commits as you make them, and a **GitHub** tab. You will run the full team workflow on the `clinic-booking` project: commit, keep a secret out, branch, push, open a pull request, merge it and pull it back. The tasks tick themselves as you go.'},
+              {h: 'It is real Git, in a safe place', p: 'Every command prints what real Git prints, including its error messages, so the habits carry over to your laptop. Mistakes cost nothing here: if you get lost, type `git status`, read the hint Git gives you, and keep going. **Start over** resets the workspace. The GitHub tab is a stand-in for github.com; in 2.3 you do the same steps on your real account.'},
+              {h: 'Where your changes go', visual: 'git-flow', caption: 'What to notice: the four boxes at the top of the Git view are these four places. Watch a file move from one to the next as you run each command.'},
+              {h: 'Commands you will need', p: 'Type `help` in the terminal at any time for this list.',
+                table: {head: ['Command', 'What it does'], rows: [['`git config user.name "Your Name"`', 'Sign your commits (also `user.email`)'], ['`git init`', 'Start tracking this folder'], ['`git status`', 'What changed, what is staged'], ['`git add index.html` / `git add .`', 'Stage a file / everything'], ['`git commit -m "Add clinic hours"`', 'Save a snapshot'], ['`git log --oneline`', 'Show the history'], ['`git switch -c feature/contact`', 'Make a branch and move to it'], ['`git switch main`', 'Go back to `main`'], ['`git remote add origin <url>`', 'Connect GitHub'], ['`git push -u origin main`', 'Send a branch to GitHub'], ['`git pull`', 'Bring GitHub\'s changes down']]}},
+              {h: 'The team workflow', visual: 'branch-pr', caption: 'What to notice: you never push straight to `main`. The contact section reaches `main` through a pull request on GitHub, and `git pull` brings the merged result back to your computer.'},
+              {h: 'Files and the editor', p: 'Click a file in the Explorer to edit it; the workspace saves as you type, like VS Code with **Auto Save** on. Use **New file** for `.env` and `.gitignore`. A letter beside each file shows its Git state: **U** untracked, **M** modified, **A** added (staged).',
+                note: {k: 'warn', t: 'The password you put in `.env` must be fake, for example `DB_PASSWORD=change-me`. Never type a real password into any practice file.'}},
+            ],
+            tasks: [
+              {text: 'Sign your commits: set `user.name` and `user.email` with `git config`.', hint: 'Type `git config user.name "Juan Dela Cruz"`, press Enter, then `git config user.email "juan@example.com"`.', checks: [{type: 'git', test: 'identity'}]},
+              {text: 'Turn the folder into a repository with `git init`.', hint: 'Type `git init` in the terminal.', checks: [{type: 'git', test: 'init'}]},
+              {text: 'Make at least **3 commits** on `main`. Each message has 3 or more words and says what changed (not "update" or "changes").', hint: 'Edit `index.html` (for example add the clinic hours), run `git add index.html`, then `git commit -m "Add clinic hours"`. Repeat with other changes.', checks: [{type: 'git', test: 'commits', min: 3}]},
+              {text: 'Keep a secret out: create `.env` with a fake password and a `.gitignore` that lists `.env`. Commit `.gitignore`; `.env` must never be committed.', hint: 'New file → `.env` → type `DB_PASSWORD=change-me`. New file → `.gitignore` → type `.env`. Then `git add .gitignore` and commit. `git status` should no longer list `.env`.', checks: [{type: 'git', test: 'ignore', file: '.env'}]},
+              {text: 'On a new branch `feature/contact`, commit a Contact section in `index.html`.', hint: '`git switch -c feature/contact`, add a `<section>` with the word Contact to index.html, then `git add index.html` and `git commit -m "Add contact section"`.', checks: [{type: 'git', test: 'branchCommit', branch: 'feature/contact', file: 'index.html', match: 'contact'}]},
+              {text: 'Connect GitHub and push both `main` and `feature/contact`.', hint: 'Copy the remote address from the GitHub tab: `git remote add origin https://github.com/juan-dc/clinic-booking.git`. Then `git push -u origin main`, and `git push -u origin feature/contact`.', checks: [{type: 'git', test: 'pushed', branches: ['main', 'feature/contact']}]},
+              {text: 'In the GitHub tab, open a pull request for `feature/contact`, then merge it into `main`.', hint: 'Open the GitHub tab, click **Compare & pull request**, write a short description, click **Create pull request**, then **Merge pull request** and **Confirm merge**.', checks: [{type: 'git', test: 'prMerged', branch: 'feature/contact'}]},
+              {text: 'Bring the merged `main` back: `git switch main`, then `git pull`. Finish with a clean working tree.', hint: 'After `git pull`, run `git status`. It should end with "nothing to commit, working tree clean". If `.env` shows up, your `.gitignore` is not committed yet.', checks: [{type: 'git', test: 'synced'}]},
+            ],
+            reflection: 'In your own words: what is the difference between `git commit` and `git push`, and why does a team merge through a pull request instead of pushing straight to `main`?',
+          },
+          {
             id: 'ite308-m2-practice2',
+            session: 1,
             video: 'ite308/m2-practice2.mp4?v=2',
             component: 'practice',
-            name: "Let's Practice 2.2 · Your first repository on GitHub",
+            name: "Let's Practice 2.3 · Your first repository on your real GitHub",
             type: 'form',
             objectives: ['Track a project with Git and publish it to GitHub using add, commit and push.'],
             lesson: [
@@ -302,9 +368,70 @@ const COURSES_ = {
             ],
           },
           {
+            id: 'ite308-m2-start2',
+            session: 2,
+            component: 'warmup',
+            type: 'form',
+            name: 'Start of the Lesson · Session 2: review the AI\'s code',
+            objectives: ['Recall Session 1, then judge a piece of AI-generated code before learning the rules for using AI.'],
+            lesson: [
+              {h: 'Start of the Lesson (10 minutes)', p: 'Answer from memory, without your notes. Not graded; you will see these answers again in the Reflection.'},
+              {h: 'Try It Out: would you ship this? (10 minutes)', p: 'A student asked an AI assistant for **"a login page for the clinic staff"**. It returned the code below and said: *"This is secure because the password is checked before the page opens the dashboard."* Do **not** run it. Read it like a reviewer and look for problems of four kinds: does it work, is it secure, does it protect data, and can everyone use it? There is more than one problem of some kinds.',
+                code: M2_AI_LOGIN_,
+                codeCaption: 'AI-generated code. Read it; do not copy it into a project.'},
+            ],
+            items: [
+              {part: 'Start of the Lesson', kind: 'text', lines: 3, q: 'What happens to a file at each step: save, `git add`, `git commit`, `git push`?'},
+              {kind: 'text', lines: 2, q: 'HTTPS protects your code on the way to GitHub. Name one risk that HTTPS does **not** protect you from.'},
+              {kind: 'text', lines: 2, q: 'How could you prove to your instructor that you understand code you submitted?'},
+              {kind: 'text', lines: 2, q: 'Give one way of using AI for coding that you think is fine, and one that crosses the line.'},
+              {part: 'Try It Out · Review the AI-generated login page', kind: 'text', lines: 2, code: M2_AI_LOGIN_, q: 'Would you use this code as it is? Yes or no, and why?'},
+              {kind: 'text', lines: 2, q: 'Find one thing that does not work. Point to the line.'},
+              {kind: 'text', lines: 3, q: 'Find at least one security or privacy problem. Why is it dangerous?'},
+              {kind: 'text', lines: 2, q: 'Find one problem for users of screen readers or keyboards.'},
+              {kind: 'text', lines: 2, q: 'What would you check or test before using any part of it, and what would you write in your AI disclosure if you did?'},
+            ],
+          },
+          {
+            id: 'ite308-m2-lesson2',
+            session: 2,
+            component: 'lesson',
+            type: 'reading',
+            name: 'Lesson · Responsible AI-assisted development',
+            lesson: [
+              {h: 'Why this matters', p: 'Most software teams now use AI assistants every day, and job posts for junior developers ask for it. What employers really check is **judgment**: can you tell when the AI is wrong, keep company and personal data safe, and stand behind every line you ship? This lesson gives you the rules professionals follow.',
+                points: ['Know the kinds of AI coding tools and what each is good for', 'Spot the ways AI-generated code goes wrong', 'Verify AI output before you trust it', 'Protect secrets and personal data', 'Disclose AI use honestly']},
+              {h: 'The kinds of AI coding tools', p: 'Names change every year, so think in **categories**. Before you use any tool, check its current data-handling terms and whether your school or company has approved it.',
+                table: {head: ['Category', 'Examples (2025)', 'Good for', 'Watch out for'], rows: [['Code completion in the editor', 'GitHub Copilot, Gemini Code Assist, Tabnine', 'Finishing lines and small functions as you type', 'Accepting suggestions you have not read'], ['Chat assistants', 'ChatGPT, Claude, Gemini, Copilot Chat', 'Explaining errors and concepts, drafting, reviewing', 'Confident answers that are wrong or outdated'], ['Coding agents', 'Copilot agent mode, Claude Code, Cursor', 'Multi-file changes you then review as a pull request', 'Large changes nobody on the team understands'], ['Security and quality scanners', 'GitHub code scanning, Dependabot, Amazon Q security scan', 'Finding known vulnerabilities and outdated packages', 'Treating "no warnings" as "safe"']]}},
+              {h: 'You are the reviewer', visual: 'ai-check', caption: 'What to notice: AI output is a draft from a fast but unreliable teammate. It reaches your project only after you have read it, run it, tested it and can explain it.'},
+              {h: 'How AI code goes wrong', p: 'These are the failures reviewers see most. Every one of them can be in code that runs without errors.',
+                table: {head: ['Failure', 'Example'], rows: [['Invented functions or packages', 'It calls a method that does not exist, or tells you to `npm install` a package name nobody owns. Attackers register those names with malware inside.'], ['Insecure by default', 'Passwords checked in the browser, SQL built by joining strings, secrets written in the code'], ['Outdated', 'Uses Create React App or old syntax that the official docs no longer recommend'], ['Logic bugs', '`=` where `==` was meant, an off-by-one loop, a missing `await`'], ['Inaccessible', 'Inputs with placeholders but no labels, buttons that are really `<div>`s'], ['Licence or copying problems', 'Long blocks that match someone else\'s licensed code']]},
+                note: {k: 'industry', t: 'In a well-known study (Pearce et al., IEEE Symposium on Security and Privacy, 2022), about **40%** of the programs GitHub Copilot produced for security-sensitive tasks had vulnerabilities. Teams therefore run AI code through the same review, tests and security scans as human code.'}},
+              {h: 'Verify before you trust', p: 'Use this checklist every time AI output goes into your work.',
+                points: ['**Read** every line. If you cannot explain it, do not use it yet: ask the AI to explain, then check the explanation against the official docs.', '**Run and test** it, including the unhappy paths: empty input, wrong password, slow network.', '**Check the docs** for each function and option it uses (MDN, React, Express, Node).', '**Check every package** on npmjs.com before installing: real repository, recent updates, many downloads, the exact name.', '**Scan** with ESLint and `npm audit`, and read what they say.', '**Keep the evidence**: your tests and notes show the work is yours.']},
+              {h: 'Protect secrets and personal data', p: 'Whatever you paste into an AI tool leaves your computer and may be stored by the provider. Treat a prompt like a public post.',
+                table: {head: ['Never paste', 'Paste this instead'], rows: [['Passwords, API keys, `.env` contents', 'A placeholder such as `API_KEY=xxxx`'], ['Real names, phone numbers, addresses', 'Made-up sample data (Juan Dela Cruz, 0917 000 0000)'], ['Patient, student or customer records', 'A small fake record with the same shape'], ['A company\'s private source code', 'Only what your company\'s AI policy allows, in its approved tool']]},
+                note: {k: 'ph', t: 'Under the **Data Privacy Act of 2012 (RA 10173)**, sharing personal data with an outside service needs a lawful basis, and health records are sensitive personal information. Pasting a real patient list into a chatbot can make you and the organization liable.'}},
+              {h: 'Honest use and disclosure', p: 'Follow the rule for each activity: some allow AI, some allow it with disclosure, some do not allow it. When AI helped, say **which tool, what for, and what you did yourself**. Teams do the same in pull request descriptions.',
+                code: 'AI use: I used ChatGPT to explain the error\n"Cannot read properties of null (reading \'value\')" and to suggest\nthree test cases. I wrote the fix and ran the tests myself.',
+                codeCaption: 'A good disclosure is short, specific and shows your own part.'},
+              {h: 'Back to the login page', p: 'Open your **Start of the Lesson** answers for Session 2 and check them against this lesson. The AI\'s page has at least: an input with no `id="password"` (so it crashes), a password written in code anyone can read with View Source, a check done in the browser that anyone can skip by typing `localStorage.setItem("role","admin")` in the Console, a password box that shows the password (no `type="password"`), and inputs with no labels. The AI\'s claim that it was **secure** was false: that is the lesson.'},
+            ],
+            terms: [['AI coding assistant', 'A tool that suggests, explains or writes code from a prompt or from your editor.'], ['Hallucination', 'Confident AI output that is false, such as a function or package that does not exist.'], ['Package squatting', 'Registering a package name that AIs often invent, with malware inside.'], ['Client-side check', 'Logic that runs in the browser; the user can read and change it, so it cannot protect anything.'], ['Synthetic data', 'Made-up data with the same shape as the real thing.'], ['Disclosure', 'A note saying which AI tool you used, for what, and what you did yourself.']],
+            selfcheck: [
+              {q: 'An AI assistant gives you a function that works, but you do not understand it. What should you do?', choices: ['Submit it; it works', 'Ask the AI to explain it, check that against the docs, test it, and use it only once you can explain it', 'Rename the variables so it looks like yours', 'Delete the comments'], answer: 1, why: 'You are responsible for code you submit. If you cannot explain it, you cannot debug or defend it.'},
+              {q: 'The AI tells you to run `npm install react-form-validatorz`. What do you do first?', choices: ['Run it; the AI knows', 'Look it up on npmjs.com: owner, repository, downloads, last update', 'Run it with `sudo`', 'Install it, then delete it if something breaks'], answer: 1, why: 'AIs invent package names, and attackers register those names. Check that the package is real and trusted before installing.'},
+              {q: 'Why is checking a password in browser JavaScript never secure?', choices: ['JavaScript is slow', 'Anyone can read the code and skip or change the check in DevTools', 'Browsers block passwords', 'It is secure if the code is minified'], answer: 1, why: 'Everything sent to the browser is visible and editable by the user. Real checks happen on the server.'},
+              {q: 'Which is safe to paste into a public AI chatbot?', choices: ['The clinic\'s patient list, to make sample data', 'Your `.env` file, to fix a config error', 'An error message from your own code with no personal data', 'A teammate\'s password, to test login'], answer: 2, why: 'An error message with no personal data or secrets reveals nothing private.'},
+            ],
+            summary: ['AI is a fast, unreliable teammate: you review everything it writes.', 'AI code can run fine and still be insecure, outdated, inaccessible or invented.', 'Verify: read, run and test, check the docs, check packages, scan.', 'Never paste secrets or personal data; use placeholders and synthetic data.', 'Follow each activity\'s AI rule and disclose: tool, purpose, your own part.'],
+            refs: [['OWASP Top 10: Web application security risks', 'https://owasp.org/www-project-top-ten/'], ['Pearce et al. (2022): Asleep at the keyboard? Assessing the security of GitHub Copilot\'s code contributions', 'https://doi.org/10.1109/SP46214.2022.9833571'], ['GitHub Docs: Responsible use of GitHub Copilot features', 'https://docs.github.com/en/copilot/responsible-use-of-github-copilot-features'], ['National Privacy Commission: Data Privacy Act of 2012', 'https://privacy.gov.ph/data-privacy-act/'], ['npm Docs: Searching for and choosing packages to download', 'https://docs.npmjs.com/searching-for-and-choosing-packages-to-download'], ['W3C: Web Content Accessibility Guidelines (WCAG) 2.2', 'https://www.w3.org/TR/WCAG22/']],
+          },
+          {
             id: 'ite308-m2-practice3',
+            session: 2,
             component: 'practice',
-            name: "Let's Practice 2.3 · Using AI coding assistants ethically",
+            name: "Let's Practice 2.4 · Using AI coding assistants ethically",
             type: 'form',
             objectives: ['Apply responsible and ethical use of AI-assisted development tools.'],
             lesson: [
@@ -328,18 +455,20 @@ const COURSES_ = {
           },
           {
             id: 'ite308-m2-reflection',
+            session: 2,
             component: 'reflection',
             name: 'Reflection · Think Back and Think About',
             type: 'form',
-            lesson: [{h: 'How to answer (about 20 minutes)', p: 'Write in your own words, 3–5 sentences each. You are graded on thoughtful, specific reflection that uses what you did in Let\'s Practice 2.1–2.3.'}],
+            lesson: [{h: 'How to answer (about 20 minutes)', p: 'Write in your own words, 3–5 sentences each. You are graded on thoughtful, specific reflection that uses what you did in Let\'s Practice 2.1–2.4. Your Start of the Lesson answers are shown above the questions: compare them with what you know now.'}],
             items: [
-              {part: 'Think Back', kind: 'text', lines: 4, q: 'Before this module, how did you save and back up your code? Describe one time you lost work or broke something, and how Git would have helped.'},
+              {part: 'Think Back', kind: 'text', lines: 4, q: 'Look at your Start of the Lesson answers. Before this module, how did you save and back up your code? Describe one time you lost work or broke something, and how Git would have helped. What did you change in your thinking?'},
               {part: 'Think About', kind: 'text', lines: 4, q: 'A company hires you and lets the team use AI coding assistants. What personal rules will you follow so the code you ship is correct, secure and truly your responsibility?'},
               {kind: 'text', lines: 3, q: 'For your final project (an operations-improvement web system for a real business or office), what must never go into your public GitHub repository or into an AI prompt? Give two specific examples.'},
             ],
           },
           {
             id: 'ite308-m2-quiz',
+            session: 2,
             component: 'quiz',
             name: 'Wrap-Up Quiz · Module 2',
             type: 'form',
@@ -355,6 +484,7 @@ const COURSES_ = {
               {kind: 'choice', q: 'An AI assistant gives you code you do not understand. What should you do before submitting it?', choices: ['Submit it; AI code is always correct', 'Rename the variables so it looks like yours', 'Study and test it until you can explain every line, and disclose the AI use if required', 'Ask a classmate to submit it instead']},
               {kind: 'choice', q: 'Which of these is safe to paste into a public AI chatbot?', choices: ['A client\'s customer list with phone numbers', 'Your database password to "check" it', 'An error message from your own code with no personal data', 'A patient\'s medical record to "format" it']},
               {kind: 'choice', q: 'Which commit message is best?', choices: ['update', 'Fix double booking when two patients pick the same slot', 'asdf', 'final version (really final)']},
+              {part: 'Explain in your own words', kind: 'text', lines: 3, min: 15, q: 'A classmate wants to paste the clinic\'s real patient list into a free AI chatbot to find a bug in the booking page. What should they do instead, and why?'},
             ],
           },
         ]},

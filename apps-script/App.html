@@ -106,7 +106,7 @@ function view(...nodes) { $('#app').replaceChildren(...nodes.flat(9).filter(n =>
 /** `code` and **bold** inside plain text, never HTML. */
 const rich = text => String(text || '').split('`').map((part, i) => i % 2 ? h('code', {}, part)
   : part.split('**').map((p, j) => j % 2 ? h('strong', {}, p) : p));
-const STATUS = {none: 'Not started', draft: 'In progress', submitted: 'Submitted', returned: 'Returned', graded: 'Graded', read: 'Read'};
+const STATUS = {none: 'Not started', draft: 'In progress', submitted: 'Submitted', returned: 'Returned', graded: 'Graded', read: 'Read', done: 'Done'};
 const pill = (status, label) => h('span', {class: 'pill ' + status}, label || STATUS[status] || status);
 const fmtPct = v => v == null ? '—' : (Math.round(v * 10) / 10) + '%';
 function fmtDate(iso) {
@@ -2213,7 +2213,7 @@ function readingPage(lab, sub, assignment, preview, teacherPreview) {
     b.classList.add('mark-read');
     return b;
   };
-  const practice = (boot.labs || []).filter(l => l.subject === lab.subject && l.module === lab.module && l.id !== lab.id);
+  const practice = (boot.labs || []).filter(l => l.subject === lab.subject && l.module === lab.module && l.id !== lab.id && l.component !== 'lesson' && l.component !== 'warmup' && (!lab.session || !l.session || l.session === lab.session));
   const [toc, article] = lessonArticle(lab, null);
   document.body.classList.add('focus');
   view(h('div', {class: 'labhead'},
@@ -2304,6 +2304,7 @@ function formView(lab, answers, opts) {
     const mark = opts.marks ? opts.marks[i] : null;
     const key = opts.keys ? opts.keys[i + 1] : '';
     const head = h('p', {class: 'q'}, h('strong', {}, (i + 1) + '. '), rich(item.q),
+      item.code ? h('pre', {class: 'item-code'}, h('code', {}, item.code)) : null,
       mark === true ? [' ', pill('graded', '✓ Correct')] : mark === false ? [' ', pill('returned', '✗ Wrong')] : null);
     let body;
     const changed = () => { count(); opts.onChange && opts.onChange(); };
@@ -2324,6 +2325,820 @@ function formView(lab, answers, opts) {
   });
   count();
   return {el: h('div', {class: 'panel form'}, items), counter};
+}
+
+// ================= Git workspace (activity type 'git') =================
+// A small Git engine in the browser, so students can practise the real team workflow on any PC, even one without
+// Git. Commands print what Git 2.4x prints. The whole state is saved as JSON in the submission's HTML cell.
+const GIT_MAX_COMMITS = 40, GIT_MAX_FILE = 6000, GIT_HOST = 'LAB-PC';
+const GIT_BAD_MSG = /^(update[sd]?|changes?|fix(es|ed)?|commit|wip|asdf+|test|final|edit(s|ed)?|save[sd]?|\.+)$/i;
+function gitNew(lab) {
+  const st = lab.starter || {};
+  const files = Object.assign({}, st.files || {});
+  return {v: 1, user: st.user || 'student', files, open: Object.keys(files)[0] || '', cfg: {}, repo: false, head: 'main', refs: {},
+    index: {}, commits: {}, n: 0, remote: null, gh: {created: ''}, upstream: {}, pushedEver: {}, prs: [], merging: null, out: [], cmds: []};
+}
+function gitPack(S) {
+  const blobs = [], at = new Map();
+  const blob = c => { if (!at.has(c)) { at.set(c, blobs.length); blobs.push(c); } return at.get(c); };
+  const packTree = t => Object.fromEntries(Object.entries(t).map(([f, c]) => [f, blob(c)]));
+  const commits = {};
+  Object.values(S.commits).forEach(c => { commits[c.id] = Object.assign({}, c, {tree: packTree(c.tree)}); });
+  const out = S.out.slice(-120), cmds = S.cmds.slice(-200);
+  return Object.assign({}, S, {packed: 1, blobs, commits, index: packTree(S.index), out, cmds});
+}
+function gitUnpack(P) {
+  if (!P.packed) return P;
+  const tree = t => Object.fromEntries(Object.entries(t).map(([f, i]) => [f, P.blobs[i]]));
+  const S = Object.assign({}, P, {index: tree(P.index), commits: {}});
+  Object.values(P.commits).forEach(c => { S.commits[c.id] = Object.assign({}, c, {tree: tree(c.tree)}); });
+  delete S.packed; delete S.blobs;
+  return S;
+}
+function gitHash(s) {
+  let out = '';
+  for (let k = 0; k < 5; k++) {
+    let x = (0x811c9dc5 ^ Math.imul(k + 1, 0x9e3779b1)) >>> 0;
+    for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619); }
+    out += (x >>> 0).toString(16).padStart(8, '0');
+  }
+  return out;
+}
+// ---- line diff + three-way merge ----
+function gitLines(text) { const l = String(text || '').split('\n'); if (l.length && l[l.length - 1] === '') l.pop(); return l; }
+function gitOps(a, b) {   // LCS edit script: [['=', line] | ['-', line] | ['+', line]]
+  const n = a.length, m = b.length, T = Array.from({length: n + 1}, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) T[i][j] = a[i] === b[j] ? T[i + 1][j + 1] + 1 : Math.max(T[i + 1][j], T[i][j + 1]);
+  const ops = []; let i = 0, j = 0;
+  while (i < n && j < m) { if (a[i] === b[j]) { ops.push(['=', a[i]]); i++; j++; } else if (T[i + 1][j] >= T[i][j + 1]) ops.push(['-', a[i++]]); else ops.push(['+', b[j++]]); }
+  while (i < n) ops.push(['-', a[i++]]); while (j < m) ops.push(['+', b[j++]]);
+  return ops;
+}
+function gitHunks(base, other) {   // [{s, e, rep}] over base line indexes
+  const hunks = []; let i = 0, cur = null;
+  gitOps(base, other).forEach(([k, line]) => {
+    if (k === '=') { if (cur) { hunks.push(cur); cur = null; } i++; return; }
+    if (!cur) cur = {s: i, e: i, rep: []};
+    if (k === '-') { i++; cur.e = i; } else cur.rep.push(line);
+  });
+  if (cur) hunks.push(cur);
+  return hunks;
+}
+function gitMerge3(baseText, oursText, theirsText, theirName) {
+  if (oursText === theirsText) return {text: oursText, conflict: false};
+  if (baseText === oursText) return {text: theirsText, conflict: false};
+  if (baseText === theirsText) return {text: oursText, conflict: false};
+  const base = gitLines(baseText), A = gitHunks(base, gitLines(oursText)).map(x => Object.assign(x, {o: 1})),
+    B = gitHunks(base, gitLines(theirsText)).map(x => Object.assign(x, {o: 0}));
+  const all = A.concat(B).sort((x, y) => x.s - y.s || x.e - y.e);
+  const out = []; let pos = 0, conflict = false, k = 0;
+  const side = (hs, gs, ge) => { const r = []; let p = gs; hs.forEach(x => { r.push(...base.slice(p, x.s), ...x.rep); p = x.e; }); r.push(...base.slice(p, ge)); return r; };
+  while (k < all.length) {
+    const group = [all[k]]; let gs = all[k].s, ge = all[k].e; k++;
+    while (k < all.length && (all[k].s < ge || all[k].s === gs || (ge === gs && all[k].s === ge))) { group.push(all[k]); ge = Math.max(ge, all[k].e); k++; }
+    out.push(...base.slice(pos, gs)); pos = ge;
+    const mine = group.filter(x => x.o), theirs = group.filter(x => !x.o);
+    if (!theirs.length) out.push(...side(mine, gs, ge));
+    else if (!mine.length) out.push(...side(theirs, gs, ge));
+    else {
+      const a = side(mine, gs, ge), b = side(theirs, gs, ge);
+      if (a.join('\n') === b.join('\n')) out.push(...a);
+      else { conflict = true; out.push('<<<<<<< HEAD', ...a, '=======', ...b, '>>>>>>> ' + theirName); }
+    }
+  }
+  out.push(...base.slice(pos));
+  return {text: out.length ? out.join('\n') + '\n' : '', conflict};
+}
+// ---- the engine ----
+function gitEngine(S) {
+  const L = (t, c) => ({t, c});
+  const short = id => id ? id.slice(0, 7) : '';
+  const headId = () => S.refs[S.head] || null;
+  const treeOf = id => id ? S.commits[id].tree : {};
+  const repoUrl = () => S.remote ? S.remote.url : '';
+  const ghUrl = () => 'https://github.com/' + S.user + '/' + S.gh.created;
+  function ignoreRules() {
+    return gitLines(S.files['.gitignore'] || '').map(x => x.trim()).filter(x => x && !x.startsWith('#')).map(p => {
+      const dir = p.endsWith('/'); p = p.replace(/^\/|\/$/g, '');
+      const rx = new RegExp('^' + p.split('*').map(x => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*') + (dir ? '/' : '(/|$)'));
+      return f => rx.test(f) || (!p.includes('/') && rx.test(f.split('/').pop()));
+    });
+  }
+  const ignored = f => ignoreRules().some(r => r(f));
+  function changes() {
+    const head = treeOf(headId()), staged = [], unstaged = [], untracked = [];
+    new Set(Object.keys(head).concat(Object.keys(S.index))).forEach(f => {
+      if (!(f in S.index)) staged.push(['deleted', f]);
+      else if (!(f in head)) staged.push(['new file', f]);
+      else if (head[f] !== S.index[f]) staged.push(['modified', f]);
+    });
+    Object.keys(S.index).forEach(f => { if (!(f in S.files)) unstaged.push(['deleted', f]); else if (S.files[f] !== S.index[f]) unstaged.push(['modified', f]); });
+    Object.keys(S.files).forEach(f => { if (!(f in S.index) && !ignored(f)) untracked.push(f); });
+    const unmerged = S.merging ? S.merging.conflicts.slice() : [];
+    return {staged: staged.filter(x => !unmerged.includes(x[1])).sort((a, b) => a[1] < b[1] ? -1 : 1),
+      unstaged: unstaged.filter(x => !unmerged.includes(x[1])), untracked: untracked.sort(), unmerged};
+  }
+  const clean = () => { const c = changes(); return !c.staged.length && !c.unstaged.length && !c.untracked.length && !c.unmerged.length; };
+  function ancestors(id) { const seen = new Set(), st = id ? [id] : []; while (st.length) { const x = st.pop(); if (seen.has(x)) continue; seen.add(x); st.push(...S.commits[x].parents); } return seen; }
+  const isAncestor = (a, b) => !a || ancestors(b).has(a);
+  function mergeBase(a, b) { const A = ancestors(a); let best = null; ancestors(b).forEach(x => { if (A.has(x) && (!best || S.commits[x].t > S.commits[best].t)) best = x; }); return best; }
+  function stat(fromTree, toTree) {
+    let ins = 0, del = 0; const rows = [];
+    new Set(Object.keys(fromTree).concat(Object.keys(toTree))).forEach(f => {
+      if (fromTree[f] === toTree[f]) return;
+      const ops = gitOps(gitLines(fromTree[f]), gitLines(toTree[f]));
+      const p = ops.filter(o => o[0] === '+').length, m = ops.filter(o => o[0] === '-').length;
+      ins += p; del += m; rows.push([f, p, m, !(f in fromTree), !(f in toTree)]);
+    });
+    return {ins, del, rows};
+  }
+  const statLine = s => ' ' + s.rows.length + ' file' + (s.rows.length === 1 ? '' : 's') + ' changed' + (s.ins ? ', ' + s.ins + ' insertion' + (s.ins === 1 ? '' : 's') + '(+)' : '') + (s.del ? ', ' + s.del + ' deletion' + (s.del === 1 ? '' : 's') + '(-)' : '');
+  function statBlock(s) {
+    const w = Math.max(...s.rows.map(r => r[0].length), 1);
+    return s.rows.map(r => [[' ' + r[0].padEnd(w) + ' | ' + String(r[1] + r[2]).padStart(2) + ' '], ['+'.repeat(Math.min(r[1], 30)), 'g'], ['-'.repeat(Math.min(r[2], 30)), 'r']])
+      .concat([statLine(s)], s.rows.filter(r => r[3]).map(r => ' create mode 100644 ' + r[0]), s.rows.filter(r => r[4]).map(r => ' delete mode 100644 ' + r[0]));
+  }
+  function makeCommit(msg, parents, tree, branchName) {
+    S.n++;
+    const id = gitHash(msg + '|' + parents.join(',') + '|' + JSON.stringify(tree) + '|' + S.n);
+    S.commits[id] = {id, msg, parents, tree: Object.assign({}, tree), author: S.cfg.name || S.user, email: S.cfg.email || '', t: S.n, branch: branchName};
+    return id;
+  }
+  const notRepo = () => [L('fatal: not a git repository (or any of the parent directories): .git', 'r')];
+  function decorations(id) {
+    const d = [];
+    Object.keys(S.refs).forEach(b => { if (S.refs[b] === id) d.push(b === S.head ? 'HEAD -> ' + b : b); });
+    if (S.remote) Object.keys(S.remote.refs).forEach(b => { if (S.remote.refs[b] === id) d.push('origin/' + b); });
+    d.sort((a, b) => (b.startsWith('HEAD') ? 1 : 0) - (a.startsWith('HEAD') ? 1 : 0));
+    return d;
+  }
+  function log(args) {
+    const all = args.includes('--all'), oneline = args.includes('--oneline'), graph = args.includes('--graph');
+    const ni = args.findIndex(a => /^-n$|^-\d+$/.test(a));
+    const limit = ni < 0 ? Infinity : args[ni] === '-n' ? Number(args[ni + 1]) : Number(args[ni].slice(1));
+    if (!headId() && !all) return [L("fatal: your current branch '" + S.head + "' does not have any commits yet", 'r')];
+    const tips = all ? Object.values(S.refs).concat(S.remote ? Object.values(S.remote.refs) : []) : [headId()];
+    const set = new Set(); tips.filter(Boolean).forEach(t => ancestors(t).forEach(x => set.add(x)));
+    const list = [...set].map(x => S.commits[x]).sort((a, b) => b.t - a.t).slice(0, limit);
+    const out = [];
+    list.forEach(c => {
+      const d = decorations(c.id), deco = d.length ? [[' ('], [d.join(', '), 'b'], [')']] : [];
+      if (oneline) out.push([[graph ? '* ' : ''], [short(c.id), 'y'], ...deco, [' ' + c.msg.split('\n')[0]]]);
+      else {
+        out.push([[(graph ? '* ' : '') + 'commit ' + c.id, 'y'], ...deco]);
+        if (c.parents.length > 1) out.push('Merge: ' + c.parents.map(short).join(' '));
+        out.push('Author: ' + c.author + ' <' + c.email + '>', 'Date:   commit #' + c.t + ' in this workspace', '');
+        c.msg.split('\n').forEach(l => out.push('    ' + l)); out.push('');
+      }
+    });
+    return out;
+  }
+  function diffText(fromTree, toTree, label) {
+    const out = [];
+    new Set(Object.keys(fromTree).concat(Object.keys(toTree))).forEach(f => {
+      if (fromTree[f] === toTree[f]) return;
+      out.push(L('diff --git a/' + f + ' b/' + f, 'w'));
+      if (!(f in fromTree)) out.push(L('new file mode 100644', 'w'));
+      if (!(f in toTree)) out.push(L('deleted file mode 100644', 'w'));
+      out.push(L('--- ' + (f in fromTree ? 'a/' + f : '/dev/null'), 'w'), L('+++ ' + (f in toTree ? 'b/' + f : '/dev/null'), 'w'));
+      const a = gitLines(fromTree[f]), b = gitLines(toTree[f]), ops = gitOps(a, b);
+      out.push(L('@@ -1,' + a.length + ' +1,' + b.length + ' @@', 'c'));
+      ops.forEach((o, i) => {
+        const near = ops.slice(Math.max(0, i - 3), i + 4).some(x => x[0] !== '=');
+        if (o[0] === '=') { if (near) out.push(' ' + o[1]); else if (out[out.length - 1] !== '…') out.push('…'); }
+        else out.push(L(o[0] + o[1], o[0] === '+' ? 'g' : 'r'));
+      });
+    });
+    return out.length ? out : [];
+  }
+  function status(args) {
+    const c = changes();
+    if (args.includes('-s') || args.includes('--short')) {
+      const rows = {};
+      c.staged.forEach(([k, f]) => { rows[f] = [k === 'new file' ? 'A' : k === 'deleted' ? 'D' : 'M', ' ']; });
+      c.unstaged.forEach(([k, f]) => { rows[f] = [(rows[f] || [' '])[0], k === 'deleted' ? 'D' : 'M']; });
+      c.unmerged.forEach(f => { rows[f] = ['U', 'U']; });
+      return Object.keys(rows).sort().map(f => [[rows[f][0], 'g'], [rows[f][1], 'r'], [' ' + f]]).concat(c.untracked.map(f => [['??', 'r'], [' ' + f]]));
+    }
+    const out = ['On branch ' + S.head];
+    const up = S.upstream[S.head] && S.remote && S.remote.refs[S.head];
+    if (up) {
+      const mine = ancestors(headId()), theirs = ancestors(up);
+      const ahead = [...mine].filter(x => !theirs.has(x)).length, behind = [...theirs].filter(x => !mine.has(x)).length;
+      if (!ahead && !behind) out.push("Your branch is up to date with 'origin/" + S.head + "'.");
+      else if (ahead && !behind) out.push("Your branch is ahead of 'origin/" + S.head + "' by " + ahead + ' commit' + (ahead > 1 ? 's' : '') + '.', '  (use "git push" to publish your local commits)');
+      else if (behind && !ahead) out.push("Your branch is behind 'origin/" + S.head + "' by " + behind + ' commit' + (behind > 1 ? 's' : '') + ', and can be fast-forwarded.', '  (use "git pull" to update your local branch)');
+      else out.push("Your branch and 'origin/" + S.head + "' have diverged.", '  (use "git pull" if you want to integrate the remote branch with yours)');
+    }
+    if (!headId()) out.push('', 'No commits yet');
+    if (S.merging) out.push(c.unmerged.length ? 'You have unmerged paths.\n  (fix conflicts and run "git commit")\n  (use "git merge --abort" to abort the merge)' : 'All conflicts fixed but you are still merging.\n  (use "git commit" to conclude merge)');
+    if (c.staged.length) out.push('', 'Changes to be committed:', '  (use "git ' + (headId() ? 'restore --staged' : 'rm --cached') + ' <file>..." to unstage)', ...c.staged.map(([k, f]) => L('\t' + (k + ':').padEnd(12) + f, 'g')));
+    if (c.unmerged.length) out.push('', 'Unmerged paths:', '  (use "git add <file>..." to mark resolution)', ...c.unmerged.map(f => L('\tboth modified:   ' + f, 'r')));
+    if (c.unstaged.length) out.push('', 'Changes not staged for commit:', '  (use "git add <file>..." to update what will be committed)', '  (use "git restore <file>..." to discard changes in working directory)', ...c.unstaged.map(([k, f]) => L('\t' + (k + ':').padEnd(12) + f, 'r')));
+    if (c.untracked.length) out.push('', 'Untracked files:', '  (use "git add <file>..." to include in what will be committed)', ...c.untracked.map(f => L('\t' + f, 'r')));
+    out.push('');
+    if (!c.staged.length && !c.unstaged.length && !c.untracked.length && !c.unmerged.length) out.push(headId() ? 'nothing to commit, working tree clean' : 'nothing to commit (create/copy files and use "git add" to track)');
+    else if (!c.staged.length && !c.unstaged.length && c.untracked.length) out.push('nothing added to commit but untracked files present (use "git add" to track)');
+    else if (!c.staged.length && c.unstaged.length) out.push('no changes added to commit (use "git add" and/or "git commit -a")');
+    return out;
+  }
+  function add(paths) {
+    const force = paths.includes('-f') || paths.includes('--force');
+    paths = paths.filter(p => p !== '-f' && p !== '--force');
+    if (!paths.length) return ['Nothing specified, nothing added.', L("hint: Maybe you wanted to say 'git add .'?", 'y')];
+    const everything = paths.some(p => p === '.' || p === '-A' || p === '--all');
+    const names = everything ? [...new Set(Object.keys(S.files).concat(Object.keys(S.index)))] : paths;
+    const skippedIgnored = [];
+    for (const f of names) {
+      const known = f in S.files || f in S.index;
+      if (!known) return [L("fatal: pathspec '" + f + "' did not match any files", 'r')];
+      if (!(f in S.index) && ignored(f) && !force) { if (!everything) skippedIgnored.push(f); continue; }
+      if (f in S.files) S.index[f] = S.files[f]; else delete S.index[f];
+      if (S.merging) S.merging.conflicts = S.merging.conflicts.filter(x => x !== f);
+    }
+    if (skippedIgnored.length) return ['The following paths are ignored by one of your .gitignore files:', ...skippedIgnored, L('hint: Use -f if you really want to add them.', 'y'), L('hint: Disable this message with "git config set advice.addIgnoredFile false"', 'y')];
+    return [];
+  }
+  function commit(args) {
+    if (args.includes('--amend')) return [L('This workspace does not support --amend. Make a new commit with a clear message instead.', 'y')];
+    let all = false; const msgs = [];
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      if (a === '-a' || a === '--all') all = true;
+      else if (a === '-m' || a === '--message') msgs.push(args[++i] || '');
+      else if (a === '-am' || a === '-ma') { all = true; msgs.push(args[++i] || ''); }
+      else if (/^-m./.test(a)) msgs.push(a.slice(2));
+    }
+    if (!S.cfg.name || !S.cfg.email) return ['Author identity unknown', '', '*** Please tell me who you are.', '', 'Run', '', '  git config --global user.email "you@example.com"', '  git config --global user.name "Your Name"', '', "to set your account's default identity.", 'Omit --global to set the identity only in this repository.', '', L("fatal: unable to auto-detect email address (got 'student@" + GIT_HOST + ".(none)')", 'r')];
+    if (S.merging && S.merging.conflicts.length) return [L('error: Committing is not possible because you have unmerged files.', 'r'), L("hint: Fix them up in the work tree, and then use 'git add/rm <file>'", 'y'), L('hint: as appropriate to mark resolution and make a commit.', 'y'), L('fatal: Exiting because of an unresolved conflict.', 'r')];
+    if (all) Object.keys(S.index).forEach(f => { if (f in S.files) S.index[f] = S.files[f]; else delete S.index[f]; });
+    let msg = msgs.join('\n\n').trim();
+    if (!msg && S.merging) msg = S.merging.msg;
+    const c = changes();
+    if (!c.staged.length && !S.merging) return c.unstaged.length || c.untracked.length ? status([]) : ['On branch ' + S.head, 'nothing to commit, working tree clean'];
+    if (!msg) return [L('This workspace has no text editor for commit messages. Write the message with -m:', 'y'), '  git commit -m "Add clinic hours to the home page"'];
+    if (Object.keys(S.commits).length >= GIT_MAX_COMMITS) return [L('This practice workspace is full (' + GIT_MAX_COMMITS + ' commits). Click Start over if you need more room.', 'r')];
+    const parent = headId(), before = treeOf(parent);
+    const parents = parent ? [parent] : [];
+    if (S.merging) parents.push(S.merging.other);
+    const id = makeCommit(msg, parents, S.index, S.head);
+    S.refs[S.head] = id;
+    const wasMerge = Boolean(S.merging); S.merging = null;
+    const s = stat(before, S.index);
+    const created = s.rows.filter(r => r[3]).map(r => ' create mode 100644 ' + r[0]), removed = s.rows.filter(r => r[4]).map(r => ' delete mode 100644 ' + r[0]);
+    return ['[' + S.head + (parent ? '' : ' (root-commit)') + ' ' + short(id) + '] ' + msg.split('\n')[0]].concat(wasMerge ? [] : [statLine(s)], wasMerge ? [] : created.concat(removed));
+  }
+  function branchCmd(args) {
+    if (!args.length || args[0] === '-a' || args[0] === '--list') {
+      const out = Object.keys(S.refs).sort().map(b => b === S.head ? L('* ' + b, 'g') : '  ' + b);
+      if (!headId() && !out.length) return [];
+      if (args[0] === '-a' && S.remote) Object.keys(S.remote.refs).sort().forEach(b => out.push(L('  remotes/origin/' + b, 'r')));
+      return out;
+    }
+    if (args[0] === '-M' || args[0] === '-m') {
+      const to = args[args.length - 1];
+      if (S.refs[S.head]) { S.refs[to] = S.refs[S.head]; if (to !== S.head) delete S.refs[S.head]; }
+      S.head = to; return [];
+    }
+    if (args[0] === '-d' || args[0] === '-D') {
+      const b = args[1];
+      if (!S.refs[b]) return [L("error: branch '" + b + "' not found", 'r')];
+      if (b === S.head) return [L("error: cannot delete branch '" + b + "' used by worktree at 'C:/Users/student/clinic-booking'", 'r')];
+      const merged = isAncestor(S.refs[b], headId()) || (S.remote && S.upstream[b] && S.remote.refs[b] === S.refs[b]);
+      if (args[0] === '-d' && !merged) return [L("error: the branch '" + b + "' is not fully merged", 'r'), L("hint: If you are sure you want to delete it, run 'git branch -D " + b + "'", 'y')];
+      const was = S.refs[b]; delete S.refs[b]; delete S.upstream[b];
+      return ['Deleted branch ' + b + ' (was ' + short(was) + ').'];
+    }
+    const b = args[0];
+    if (!/^[\w./-]+$/.test(b) || b.includes('..') || b.endsWith('/')) return [L("fatal: '" + b + "' is not a valid branch name", 'r')];
+    if (S.refs[b]) return [L("fatal: a branch named '" + b + "' already exists", 'r')];
+    if (!headId()) return [L("fatal: not a valid object name: '" + S.head + "'", 'r')];
+    S.refs[b] = headId(); return [];
+  }
+  function switchTo(b, create, verb) {
+    if (create) {
+      if (S.refs[b]) return [L("fatal: a branch named '" + b + "' already exists", 'r')];
+      if (!/^[\w./-]+$/.test(b) || b.includes('..') || b.endsWith('/')) return [L("fatal: '" + b + "' is not a valid branch name", 'r')];
+      if (headId()) S.refs[b] = headId();
+      S.head = b; return ["Switched to a new branch '" + b + "'"];
+    }
+    let pre = [];
+    if (!S.refs[b]) {
+      if (S.remote && S.remote.refs[b]) { S.refs[b] = S.remote.refs[b]; S.upstream[b] = true; pre = ["branch '" + b + "' set up to track 'origin/" + b + "'."]; }
+      else return [L(verb === 'checkout' ? "error: pathspec '" + b + "' did not match any file(s) known to git" : 'fatal: invalid reference: ' + b, 'r')];
+    }
+    if (b === S.head) return ["Already on '" + b + "'"];
+    if (S.merging) return [L('error: you need to resolve your current index first', 'r')];
+    const from = treeOf(headId()), to = treeOf(S.refs[b]);
+    const touched = [...new Set(Object.keys(from).concat(Object.keys(to)))].filter(f => from[f] !== to[f]);
+    const dirty = touched.filter(f => S.files[f] !== S.index[f] || S.index[f] !== from[f]);
+    if (dirty.length) { if (pre.length) delete S.refs[b]; return [L('error: Your local changes to the following files would be overwritten by checkout:', 'r'), ...dirty.map(f => '\t' + f), 'Please commit your changes or stash them before you switch branches.', 'Aborting']; }
+    const blocked = touched.filter(f => !(f in from) && f in S.files && !(f in S.index));
+    if (blocked.length) { if (pre.length) delete S.refs[b]; return [L('error: The following untracked working tree files would be overwritten by checkout:', 'r'), ...blocked.map(f => '\t' + f), 'Please move or remove them before you switch branches.', 'Aborting']; }
+    touched.forEach(f => { if (f in to) { S.files[f] = to[f]; S.index[f] = to[f]; } else { delete S.files[f]; delete S.index[f]; } });
+    const carried = changes().unstaged.map(([k, f]) => (k === 'deleted' ? 'D' : 'M') + '\t' + f);
+    S.head = b;
+    if (S.open && !(S.open in S.files)) S.open = Object.keys(S.files)[0] || '';
+    return pre.concat(carried, ["Switched to branch '" + b + "'"]);
+  }
+  function mergeIn(otherId, name, msg) {
+    const here = headId();
+    if (S.merging) return [L('error: Merging is not possible because you have unmerged files.', 'r'), L("hint: Fix them up in the work tree, and then use 'git add/rm <file>'", 'y')];
+    if (!otherId) return [L('merge: ' + name + ' - not something we can merge', 'r')];
+    if (isAncestor(otherId, here)) return ['Already up to date.'];
+    const from = treeOf(here), to = treeOf(otherId);
+    const touched = [...new Set(Object.keys(from).concat(Object.keys(to)))].filter(f => from[f] !== to[f]);
+    const dirty = touched.filter(f => S.files[f] !== S.index[f] || S.index[f] !== from[f]);
+    if (dirty.length) return [L('error: Your local changes to the following files would be overwritten by merge:', 'r'), ...dirty.map(f => '\t' + f), 'Please commit your changes or stash them before you merge.', 'Aborting'];
+    if (!here || isAncestor(here, otherId)) {
+      touched.forEach(f => { if (f in to) { S.files[f] = to[f]; S.index[f] = to[f]; } else { delete S.files[f]; delete S.index[f]; } });
+      S.refs[S.head] = otherId;
+      return ['Updating ' + short(here) + '..' + short(otherId), 'Fast-forward', ...statBlock(stat(from, to))];
+    }
+    const base = treeOf(mergeBase(here, otherId)), result = {}, conflicts = [], out = [];
+    new Set(Object.keys(base).concat(Object.keys(from), Object.keys(to))).forEach(f => {
+      const b = base[f], o = from[f], t = to[f];
+      if (o === t) { if (o != null) result[f] = o; return; }
+      if (b === o) { if (t != null) result[f] = t; return; }
+      if (b === t) { if (o != null) result[f] = o; return; }
+      if (o == null || t == null) { conflicts.push(f); result[f] = o != null ? o : t; out.push('CONFLICT (modify/delete): ' + f); return; }
+      out.push('Auto-merging ' + f);
+      const m = gitMerge3(b, o, t, name);
+      result[f] = m.text;
+      if (m.conflict) { conflicts.push(f); out.push(L('CONFLICT (content): Merge conflict in ' + f, 'r')); }
+    });
+    if (conflicts.length) {
+      Object.keys(result).forEach(f => { S.files[f] = result[f]; if (!conflicts.includes(f)) S.index[f] = result[f]; });
+      S.merging = {other: otherId, msg, conflicts};
+      return out.concat([L('Automatic merge failed; fix conflicts and then commit the result.', 'r')]);
+    }
+    if (!S.cfg.name || !S.cfg.email) return commit([]);
+    Object.keys(S.files).forEach(f => { if (f in from && !(f in result) && S.files[f] === from[f]) delete S.files[f]; });
+    Object.keys(result).forEach(f => { S.files[f] = result[f]; });
+    S.index = Object.assign({}, result);
+    const id = makeCommit(msg, [here, otherId], result, S.head);
+    S.refs[S.head] = id;
+    return out.concat(["Merge made by the 'ort' strategy."], statBlock(stat(from, result)));
+  }
+  function remoteCmd(args) {
+    if (!args.length) return S.remote ? ['origin'] : [];
+    if (args[0] === '-v') return S.remote ? ['origin\t' + S.remote.url + ' (fetch)', 'origin\t' + S.remote.url + ' (push)'] : [];
+    if (args[0] === 'add') {
+      if (args[1] !== 'origin') return [L('This workspace has one remote. Name it origin: git remote add origin <url>', 'y')];
+      if (S.remote) return [L('error: remote origin already exists.', 'r')];
+      if (!args[2]) return [L('usage: git remote add origin <url>', 'r')];
+      S.remote = {url: args[2], refs: {}}; return [];
+    }
+    if (args[0] === 'remove' || args[0] === 'rm') { S.remote = null; S.upstream = {}; return []; }
+    if (args[0] === 'set-url' && args[1] === 'origin' && args[2]) { if (!S.remote) return [L("error: No such remote 'origin'", 'r')]; S.remote.url = args[2]; return []; }
+    return [L("error: unknown subcommand: '" + args[0] + "'", 'r')];
+  }
+  function repoReachable() {
+    const m = String(repoUrl()).match(/^(?:https:\/\/github\.com\/|git@github\.com:)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);
+    return Boolean(m && S.gh.created && m[1].toLowerCase() === S.user.toLowerCase() && m[2].toLowerCase() === S.gh.created.toLowerCase());
+  }
+  const notFound = () => [L('remote: Repository not found.', 'r'), L("fatal: repository '" + repoUrl() + "' not found", 'r'), L('(Check the address. Create the repository in the GitHub tab first, then copy its URL.)', 'y')];
+  function push(args) {
+    if (!S.remote) return [L('fatal: No configured push destination.', 'r'), 'Either specify the URL from the command-line or configure a remote repository using', '', '    git remote add <name> <url>', '', 'and then push using the remote name', '', '    git push <name>'];
+    const setUp = args.includes('-u') || args.includes('--set-upstream');
+    const pos = args.filter(a => !a.startsWith('-'));
+    let b = S.head;
+    if (pos.length >= 2) b = pos[1].replace(/^HEAD$/, S.head);
+    else if (!S.upstream[S.head]) return [L('fatal: The current branch ' + S.head + ' has no upstream branch.', 'r'), 'To push the current branch and set the remote as upstream, use', '', '    git push --set-upstream origin ' + S.head, ''];
+    if (pos[0] && pos[0] !== 'origin') return [L("fatal: '" + pos[0] + "' does not appear to be a git repository", 'r')];
+    if (!S.refs[b]) return [L('error: src refspec ' + b + ' does not match any', 'r'), L("error: failed to push some refs to '" + repoUrl() + "'", 'r')];
+    if (!repoReachable()) return notFound();
+    const pre = S.authed ? [] : [L('info: Git Credential Manager opened your browser; you signed in to GitHub. (Simulated: never type a password into a terminal.)', 'd')];
+    S.authed = true;
+    const theirs = S.remote.refs[b], mine = S.refs[b];
+    if (theirs === mine) { if (setUp) S.upstream[b] = true; return pre.concat(['Everything up-to-date']); }
+    if (theirs && !isAncestor(theirs, mine)) return pre.concat(['To ' + repoUrl(), L(' ! [rejected]        ' + b + ' -> ' + b + ' (fetch first)', 'r'), L("error: failed to push some refs to '" + repoUrl() + "'", 'r'),
+      L('hint: Updates were rejected because the remote contains work that you do not', 'y'), L('hint: have locally. Integrate the remote changes (e.g.', 'y'), L("hint: 'git pull ...') before pushing again.", 'y')]);
+    const n = Math.max(3, [...ancestors(mine)].filter(x => !theirs || !ancestors(theirs).has(x)).length * 3);
+    const out = pre.concat(['Enumerating objects: ' + n + ', done.', 'Counting objects: 100% (' + n + '/' + n + '), done.', 'Delta compression using up to 8 threads',
+      'Compressing objects: 100% (' + (n - 1) + '/' + (n - 1) + '), done.', 'Writing objects: 100% (' + n + '/' + n + '), ' + (n * 0.11).toFixed(2) + ' KiB | ' + (n * 0.11).toFixed(2) + ' MiB/s, done.',
+      'Total ' + n + ' (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)']);
+    if (!theirs && b !== 'main') out.push('remote:', "remote: Create a pull request for '" + b + "' on GitHub by visiting:", 'remote:      ' + ghUrl() + '/pull/new/' + b, 'remote:');
+    out.push('To ' + repoUrl(), theirs ? '   ' + short(theirs) + '..' + short(mine) + '  ' + b + ' -> ' + b : ' * [new branch]      ' + b + ' -> ' + b);
+    S.remote.refs[b] = mine; S.pushedEver[b] = true;
+    if (setUp) { S.upstream[b] = true; out.push("branch '" + b + "' set up to track 'origin/" + b + "'."); }
+    return out;
+  }
+  function pull(args) {
+    if (!S.remote) return [L("fatal: 'origin' does not appear to be a git repository", 'r'), L('fatal: Could not read from remote repository.', 'r')];
+    const pos = args.filter(a => !a.startsWith('-'));
+    const b = pos[1] || (S.upstream[S.head] ? S.head : null);
+    if (!b) return ['There is no tracking information for the current branch.', 'Please specify which branch you want to merge with.', '', '    git pull origin <branch>', '', 'If you wish to set tracking information for this branch you can do so with:', '', '    git branch --set-upstream-to=origin/<branch> ' + S.head, ''];
+    if (!repoReachable()) return notFound();
+    const theirs = S.remote.refs[b];
+    if (!theirs) return [L("fatal: couldn't find remote ref " + b, 'r')];
+    const head = ['From ' + ghUrl(), ' * branch            ' + b + ' -> FETCH_HEAD'];
+    return head.concat(mergeIn(theirs, 'origin/' + b, "Merge branch '" + b + "' of " + ghUrl()));
+  }
+  function git(args) {
+    const sub = args[0], rest = args.slice(1);
+    if (!sub || sub === '--help' || sub === 'help') return HELP();
+    if (sub === '--version' || sub === 'version') return ['git version 2.47.1.windows.1'];
+    if (sub === 'config') {
+      const a = rest.filter(x => x !== '--global' && x !== '--local');
+      if (a[0] === '--list' || a[0] === '-l') return Object.entries({'user.name': S.cfg.name, 'user.email': S.cfg.email, 'init.defaultbranch': S.cfg.defaultBranch}).filter(([, v]) => v).map(([k, v]) => k + '=' + v);
+      const key = String(a[0] || '').toLowerCase(), val = a.slice(1).join(' ');
+      const map = {'user.name': 'name', 'user.email': 'email', 'init.defaultbranch': 'defaultBranch'};
+      if (!map[key]) return a[0] ? [L('This workspace only stores user.name, user.email and init.defaultBranch.', 'y')] : ['usage: git config [<options>]'];
+      if (!a[1]) return S.cfg[map[key]] ? [S.cfg[map[key]]] : [];
+      S.cfg[map[key]] = val; return [];
+    }
+    if (sub === 'init') { if (S.repo) return ['Reinitialized existing Git repository in C:/Users/student/clinic-booking/.git/']; S.repo = true; S.head = 'main'; return ['Initialized empty Git repository in C:/Users/student/clinic-booking/.git/']; }
+    if (sub === 'clone') return [L('This workspace already has the clinic-booking folder open. On your own computer, git clone <url> copies a repository from GitHub.', 'y')];
+    if (!S.repo) return notRepo();
+    if (sub === 'status') return status(rest);
+    if (sub === 'add') return add(rest);
+    if (sub === 'commit') return commit(rest);
+    if (sub === 'log') return log(rest);
+    if (sub === 'diff') { const st = rest.includes('--staged') || rest.includes('--cached'); return st ? diffText(treeOf(headId()), S.index) : diffText(S.index, Object.fromEntries(Object.keys(S.index).map(f => [f, S.files[f]]).filter(([, v]) => v != null))); }
+    if (sub === 'branch') return branchCmd(rest);
+    if (sub === 'switch') { const c = rest[0] === '-c' || rest[0] === '--create'; const b = c ? rest[1] : rest[0]; if (!b) return [L('fatal: missing branch or commit argument', 'r')]; return switchTo(b, c, 'switch'); }
+    if (sub === 'checkout') {
+      if (rest[0] === '--') return restore(rest.slice(1));
+      const c = rest[0] === '-b'; const b = c ? rest[1] : rest[0];
+      if (!b) return [L('Specify a branch: git checkout <branch>, or git checkout -b <new-branch>', 'y')];
+      if (!c && !S.refs[b] && !(S.remote && S.remote.refs[b]) && (b in S.files)) return restore([b]);
+      return switchTo(b, c, 'checkout');
+    }
+    if (sub === 'restore') return restore(rest);
+    if (sub === 'rm') { const f = rest.filter(x => !x.startsWith('-')); const cached = rest.includes('--cached'); f.forEach(x => { delete S.index[x]; if (!cached) delete S.files[x]; }); return f.map(x => "rm '" + x + "'"); }
+    if (sub === 'merge') {
+      if (rest[0] === '--abort') { if (!S.merging) return [L('fatal: There is no merge to abort (MERGE_HEAD missing).', 'r')]; const t = treeOf(headId()); Object.keys(S.files).forEach(f => { if (f in S.index || f in t) delete S.files[f]; }); Object.assign(S.files, t); S.index = Object.assign({}, t); S.merging = null; return []; }
+      const name = rest.find(x => !x.startsWith('-'));
+      if (!name) return [L('fatal: No remote for the current branch.', 'r')];
+      const id = name.startsWith('origin/') ? S.remote && S.remote.refs[name.slice(7)] : S.refs[name];
+      return mergeIn(id, name, name.startsWith('origin/') ? "Merge remote-tracking branch '" + name + "'" : "Merge branch '" + name + "'");
+    }
+    if (sub === 'remote') return remoteCmd(rest);
+    if (sub === 'push') return push(rest);
+    if (sub === 'pull') return pull(rest);
+    if (sub === 'fetch') return S.remote ? (repoReachable() ? [] : notFound()) : [L("fatal: 'origin' does not appear to be a git repository", 'r')];
+    if (sub === 'stash' || sub === 'rebase' || sub === 'reset' || sub === 'revert' || sub === 'cherry-pick' || sub === 'tag') return [L('git ' + sub + ' is real and useful, but this practice does not need it. Type help for the commands used here.', 'y')];
+    return [L("git: '" + sub + "' is not a git command. See 'git --help'.", 'r')];
+  }
+  function restore(args) {
+    const staged = args.includes('--staged') || args.includes('-S');
+    const files = args.filter(x => !x.startsWith('-'));
+    const head = treeOf(headId());
+    for (const f of files.length === 1 && files[0] === '.' ? Object.keys(S.index) : files) {
+      if (!(f in S.index) && !(f in head) && !(f in S.files)) return [L("error: pathspec '" + f + "' did not match any file(s) known to git", 'r')];
+      if (staged) { if (f in head) S.index[f] = head[f]; else delete S.index[f]; }
+      else if (f in S.index) S.files[f] = S.index[f];
+    }
+    return [];
+  }
+  function HELP() {
+    return [L('Commands in this workspace (they work the same in a real terminal):', 'c'),
+      '  git config user.name "Your Name"    git config user.email "you@example.com"',
+      '  git init      git status      git add <file> | .      git commit -m "Message"',
+      '  git log --oneline [--all --graph]      git diff [--staged]',
+      '  git restore <file>      git restore --staged <file>',
+      '  git branch [name]      git switch <branch>      git switch -c <new-branch>      git merge <branch>',
+      '  git remote add origin <url>      git push -u origin <branch>      git pull',
+      L('Files: ls -a, cat <file>, touch <file>, echo "text" > <file>, rm <file>, clear. Up arrow repeats a command; Tab completes names.', 'd')];
+  }
+  const validName = f => /^[\w.-]+(\/[\w.-]+)*$/.test(f) && !f.split('/').includes('..') && f !== '.' && f.length <= 60;
+  function shell(line) {
+    const redirect = line.match(/^echo\s+(.*?)\s*(>>?)\s*(\S+)$/);
+    if (redirect) {
+      let text = redirect[1].replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1');
+      const f = redirect[3];
+      if (!validName(f)) return [L('bash: ' + f + ': invalid file name', 'r')];
+      S.files[f] = (redirect[2] === '>>' ? (S.files[f] || '') : '') + text + '\n';
+      if (S.files[f].length > GIT_MAX_FILE) S.files[f] = S.files[f].slice(0, GIT_MAX_FILE);
+      return [];
+    }
+    const args = (line.match(/"[^"]*"|'[^']*'|\S+/g) || []).map(a => a.replace(/^"(.*)"$/s, '$1').replace(/^'(.*)'$/s, '$1'));
+    const cmd = args[0], rest = args.slice(1);
+    if (cmd === 'git') return git(rest);
+    if (cmd === 'help') return HELP();
+    if (cmd === 'ls' || cmd === 'dir') {
+      const all = rest.some(a => /^-\w*a/.test(a));
+      const names = Object.keys(S.files).filter(f => all || !f.split('/').pop().startsWith('.')).sort();
+      return [(all ? ['./', '../'].concat(S.repo ? ['.git/'] : []) : []).concat(names).join('  ')];
+    }
+    if (cmd === 'pwd') return ['/c/Users/student/clinic-booking'];
+    if (cmd === 'cat' || cmd === 'type') return rest.flatMap(f => f in S.files ? gitLines(S.files[f]) : [L('cat: ' + f + ': No such file or directory', 'r')]);
+    if (cmd === 'touch') { for (const f of rest) { if (!validName(f)) return [L('touch: invalid file name: ' + f, 'r')]; if (!(f in S.files)) S.files[f] = ''; } return []; }
+    if (cmd === 'rm' || cmd === 'del') { for (const f of rest.filter(x => !x.startsWith('-'))) { if (!(f in S.files)) return [L("rm: cannot remove '" + f + "': No such file or directory", 'r')]; delete S.files[f]; if (S.open === f) S.open = Object.keys(S.files)[0] || ''; } return []; }
+    if (cmd === 'mv' || cmd === 'ren') { const [a, b] = rest; if (!(a in S.files)) return [L("mv: cannot stat '" + a + "': No such file or directory", 'r')]; if (!validName(b || '')) return [L('mv: invalid target name', 'r')]; S.files[b] = S.files[a]; delete S.files[a]; if (S.open === a) S.open = b; return []; }
+    if (cmd === 'echo') return [rest.join(' ')];
+    if (cmd === 'mkdir') return [L('No folders needed here: name a file with a path, for example touch css/style.css', 'y')];
+    if (cmd === 'code') { const f = rest[0]; if (f && f !== '.' && f in S.files) S.open = f; return []; }
+    if (cmd === 'cd') return rest[0] && rest[0] !== '.' && rest[0] !== '~/clinic-booking' ? [L('This workspace stays in the clinic-booking folder.', 'y')] : [];
+    if (cmd === 'history') return S.cmds.map((c, i) => String(i + 1).padStart(4) + '  ' + c);
+    if (cmd === 'whoami') return ['student'];
+    return [L('bash: ' + cmd + ': command not found', 'r')];
+  }
+  return {run: line => shell(line.trim()), changes, clean, ancestors, isAncestor, mergeBase, treeOf, headId, ignored, diffText, ghUrl, repoReachable, makeCommit, short};
+}
+// ---- checks for the task list ----
+function gitCheck(lab, S) {
+  const E = gitEngine(S);
+  const all = Object.values(S.commits);
+  const mainTip = S.refs.main;
+  const onMain = mainTip ? [...E.ancestors(mainTip)].map(id => S.commits[id]).filter(c => c.parents.length < 2) : [];
+  const weak = c => { const m = c.msg.trim(); return m.split(/\s+/).length < 3 || GIT_BAD_MSG.test(m); };
+  const results = [], why = [];
+  (lab.tasks || []).forEach(t => {
+    const c = (t.checks || [])[0] || {};
+    let ok = false, w = '';
+    if (c.test === 'identity') { ok = Boolean(S.cfg.name && S.cfg.email); w = !S.cfg.name ? '`git config user.name` is not set yet.' : 'Your name is set; `user.email` is not.'; }
+    else if (c.test === 'init') { ok = S.repo; w = 'The folder is not a repository yet.'; }
+    else if (c.test === 'commits') {
+      const good = onMain.filter(x => !weak(x));
+      ok = good.length >= (c.min || 3);
+      const bad = onMain.find(weak);
+      w = 'Good commits on `main` so far: ' + good.length + ' of ' + (c.min || 3) + '.' + (bad ? ' "' + bad.msg + '" is too vague: say what changed in 3 or more words.' : '');
+    } else if (c.test === 'ignore') {
+      const f = c.file || '.env';
+      const leaked = all.find(x => f in x.tree);
+      const ig = mainTip && S.commits[mainTip].tree['.gitignore'] != null && E.ignored(f);
+      ok = f in S.files && Boolean(ig) && !leaked;
+      w = leaked ? '`' + f + '` is inside commit ' + E.short(leaked.id) + '. In real life that password is now leaked and must be changed. Click Start over and add `.gitignore` before you commit.'
+        : !(f in S.files) ? 'Create the file `' + f + '` (with a fake value) first.' : !E.ignored(f) ? '`.gitignore` does not list `' + f + '` yet.' : 'Commit `.gitignore` on `main`.';
+    } else if (c.test === 'branchCommit') {
+      const rx = new RegExp(c.match || '.', 'i');
+      ok = all.some(x => x.branch === c.branch && x.parents.length < 2 && rx.test(x.tree[c.file] || '') && !rx.test(((S.commits[x.parents[0]] || {}).tree || {})[c.file] || ''));
+      w = S.refs[c.branch] || all.some(x => x.branch === c.branch) ? 'Commit a change to `' + c.file + '` that adds a Contact section, while you are on `' + c.branch + '`.' : 'Create the branch `' + c.branch + '` first.';
+    } else if (c.test === 'pushed') {
+      const missing = (c.branches || ['main']).filter(b => !S.pushedEver[b]);
+      ok = !missing.length; w = !S.remote ? 'Add the remote first.' : !S.gh.created ? 'Create the repository in the GitHub tab first.' : 'Not pushed yet: `' + missing.join('`, `') + '`.';
+    } else if (c.test === 'prMerged') {
+      const pr = S.prs.find(p => p.branch === c.branch);
+      ok = Boolean(pr && pr.state === 'merged'); w = pr ? 'Pull request #' + pr.n + ' is open. Merge it in the GitHub tab.' : 'No pull request for `' + c.branch + '` yet.';
+    } else if (c.test === 'synced') {
+      const merged = S.prs.find(p => p.state === 'merged');
+      ok = Boolean(merged && mainTip && E.isAncestor(merged.commit, mainTip) && S.head === 'main' && E.clean() && !S.merging);
+      w = !merged ? 'Merge the pull request first.' : !mainTip || !E.isAncestor(merged.commit, mainTip) ? 'Your local `main` does not have the merged pull request yet: `git switch main`, then `git pull`.'
+        : S.head !== 'main' ? 'Switch back to `main`.' : 'Your working tree is not clean. Run `git status` to see what is left.';
+    }
+    results.push(ok); why.push(ok ? '' : w);
+  });
+  const n = results.filter(Boolean).length;
+  return {results, why, score: results.length ? Math.round(n / results.length * 100) : 0};
+}
+// ---- the workspace UI ----
+function gitWorkspace(lab, files, opts) {
+  let S = null;
+  try { S = files.html ? gitUnpack(JSON.parse(files.html)) : null; } catch (e) { S = null; }
+  if (!S || S.v !== 1) S = gitNew(lab);
+  let E = gitEngine(S);
+  const editable = Boolean(opts.editable);
+  const persist = () => { files.html = JSON.stringify(gitPack(S)); opts.onChange && opts.onChange(); };
+  // terminal
+  const out = h('div', {class: 'gws-out', role: 'log', 'aria-live': 'polite'});
+  const seg = line => typeof line === 'string' ? [line] : Array.isArray(line) ? line.map(p => typeof p === 'string' ? p : p[1] ? h('span', {class: 'k-' + p[1]}, p[0]) : p[0]) : [h('span', {class: 'k-' + (line.c || '')}, line.t)];
+  const promptSegs = () => [['student@' + GIT_HOST, 'g'], [' '], ['MINGW64', 'm'], [' '], ['~/clinic-booking', 'y'], [S.repo ? ' (' + S.head + (S.merging ? '|MERGING' : '') + ')' : '', 'c']];
+  const printLine = l => { out.append(h('div', {}, seg(l))); };
+  const drawOut = () => { out.replaceChildren(); S.out.forEach(printLine); out.scrollTop = out.scrollHeight; };
+  const ps = h('span', {class: 'gws-ps'});
+  const input = h('input', {class: 'gws-in', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', 'aria-label': 'Terminal command', disabled: !editable,
+    placeholder: editable ? 'Type a command, then Enter (try: help)' : ''});
+  let hist = -1;
+  input.onkeydown = e => {
+    if (e.key === 'Enter') { const v = input.value; input.value = ''; hist = -1; exec(v); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); if (!S.cmds.length) return; hist = hist < 0 ? S.cmds.length - 1 : Math.max(0, hist - 1); input.value = S.cmds[hist]; }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); if (hist < 0) return; hist++; if (hist >= S.cmds.length) { hist = -1; input.value = ''; } else input.value = S.cmds[hist]; }
+    else if (e.key === 'Tab') {
+      e.preventDefault();
+      const m = input.value.match(/(\S*)$/), part = m[1];
+      const pool = Object.keys(S.files).concat(Object.keys(S.refs), ['status', 'commit', 'branch', 'switch', 'remote', 'origin', 'checkout', 'restore', 'config', 'push', 'pull', 'merge']);
+      const hit = [...new Set(pool)].filter(x => x.startsWith(part) && x !== part);
+      if (hit.length === 1) input.value = input.value.slice(0, input.value.length - part.length) + hit[0] + (hit[0].endsWith('/') ? '' : ' ');
+    } else if (e.key === 'l' && e.ctrlKey) { e.preventDefault(); S.out = []; drawOut(); }
+  };
+  function exec(line) {
+    const echo = promptSegs().concat([[' $ ' + line]]);
+    S.out.push(echo);
+    if (line.trim()) S.cmds.push(line.trim());
+    if (/^\s*(clear|cls)\s*$/.test(line)) S.out = [];
+    else if (line.trim()) E.run(line).forEach(l => S.out.push(l));
+    if (S.out.length > 400) S.out = S.out.slice(-300);
+    drawOut(); paint(); loadEditor(); persist();
+  }
+  // explorer + editor
+  const fileList = h('div', {class: 'gws-files'});
+  const newName = h('input', {class: 'gws-newname', placeholder: 'file name, e.g. .env', 'aria-label': 'New file name'});
+  const newRow = h('div', {class: 'gws-newrow', hidden: true}, newName);
+  newName.onkeydown = e => {
+    if (e.key === 'Escape') { newRow.hidden = true; return; }
+    if (e.key !== 'Enter') return;
+    const f = newName.value.trim();
+    if (!/^[\w.-]+(\/[\w.-]+)*$/.test(f) || f.split('/').includes('..') || f.length > 60) { toast('Use letters, numbers, dots, dashes or /, e.g. .gitignore or css/style.css', true); return; }
+    if (!(f in S.files)) S.files[f] = '';
+    S.open = f; newRow.hidden = true; newName.value = ''; paint(); loadEditor(); persist(); area.focus();
+  };
+  const newBtn = h('button', {type: 'button', class: 'gws-iconbtn', title: 'New file', disabled: !editable, onclick: () => { newRow.hidden = false; newName.focus(); }}, '+ New file');
+  const tab = h('div', {class: 'gws-tab'});
+  const area = h('textarea', {class: 'gws-editor', spellcheck: 'false', autocapitalize: 'off', 'aria-label': 'File editor', readonly: !editable});
+  let typing = null;
+  area.oninput = () => {
+    if (!S.open) return;
+    S.files[S.open] = area.value.slice(0, GIT_MAX_FILE);
+    clearTimeout(typing); typing = setTimeout(() => { paint(); persist(); }, 350);
+  };
+  area.onkeydown = e => { if (e.key === 'Tab') { e.preventDefault(); const p = area.selectionStart; area.setRangeText('  ', p, area.selectionEnd, 'end'); area.oninput(); } };
+  function loadEditor() {
+    const has = S.open && S.open in S.files;
+    area.value = has ? S.files[S.open] : ''; area.disabled = !has;
+    tab.replaceChildren(has ? S.open : 'No file open', ...(has && S.merging && S.merging.conflicts.includes(S.open) ? [h('span', {class: 'gws-conf'}, ' · conflict: keep the lines you want, delete the <<<<<<< ======= >>>>>>> markers, then git add')] : []));
+  }
+  // Git view: four places + commit graph
+  const places = h('div', {class: 'gws-places'});
+  const graph = h('div', {class: 'gws-graph'});
+  // GitHub (simulated)
+  const gh = h('div', {class: 'gws-gh'});
+  let ghView = {page: 'code', branch: 'main', pr: 0};
+  const mainTabs = h('div', {class: 'gws-maintabs', role: 'tablist'});
+  const edPane = h('div', {class: 'gws-edpane'}, tab, area);
+  let mainTab = 'editor';
+  function setMain(t) {
+    mainTab = t;
+    mainTabs.replaceChildren(...[['editor', 'Editor'], ['github', 'GitHub (simulated)']].map(([k, label]) =>
+      h('button', {type: 'button', role: 'tab', 'aria-selected': String(k === mainTab), onclick: () => setMain(k)}, label)));
+    edPane.hidden = t !== 'editor'; gh.hidden = t !== 'github';
+    if (t === 'github') drawGh();
+  }
+  function paint() {
+    E = gitEngine(S);
+    ps.replaceChildren(...seg(promptSegs()), ' $');
+    const c = E.changes(), staged = new Map(c.staged.map(([k, f]) => [f, k])), unst = new Map(c.unstaged.map(([k, f]) => [f, k]));
+    fileList.replaceChildren(...Object.keys(S.files).sort().map(f => {
+      const L = c.unmerged.includes(f) ? 'C' : c.untracked.includes(f) ? 'U' : unst.has(f) ? 'M' : staged.get(f) === 'new file' ? 'A' : staged.has(f) ? 'M' : E.ignored(f) && !(f in S.index) ? 'I' : '';
+      return h('button', {type: 'button', class: 'gws-file' + (f === S.open ? ' on' : '') + (L === 'I' ? ' dim' : ''), onclick: () => { S.open = f; paint(); loadEditor(); }},
+        h('span', {class: 'gws-fname'}, f), h('b', {class: 'gws-st st-' + L, title: {U: 'Untracked', M: 'Modified', A: 'Added (staged)', C: 'Conflict', I: 'Ignored by .gitignore'}[L] || ''}, L));
+    }));
+    const chip = (t, cls) => h('span', {class: 'gws-chip' + (cls ? ' ' + cls : '')}, t);
+    const local = E.headId() ? [...E.ancestors(E.headId())].map(id => S.commits[id]).sort((a, b) => b.t - a.t).slice(0, 3) : [];
+    const box = (title, sub, kids) => h('div', {class: 'gws-place'}, h('h5', {}, title, h('span', {}, sub)), h('div', {class: 'gws-chips'}, kids.length ? kids : h('span', {class: 'gws-empty'}, 'empty')));
+    places.replaceChildren(
+      box('Working directory', 'files you edit', c.untracked.map(f => chip(f, 'u')).concat(c.unstaged.map(([k, f]) => chip((k === 'deleted' ? '✕ ' : '') + f, 'm')), c.unmerged.map(f => chip(f + ' ⚠', 'x')))),
+      box('Staging area', 'git add', c.staged.map(([k, f]) => chip((k === 'deleted' ? '✕ ' : '') + f, 'a'))),
+      box('Local repository', S.repo ? 'git commit · ' + S.head : 'git init first', local.map(x => chip(E.short(x.id) + ' ' + x.msg.split('\n')[0]))),
+      box('GitHub', 'git push', S.remote ? Object.keys(S.remote.refs).map(b => chip(b + ' · ' + E.short(S.remote.refs[b]), 'r')) : []));
+    drawGraph();
+    if (mainTab === 'github') drawGh();
+  }
+  function drawGraph() {
+    const list = Object.values(S.commits).sort((a, b) => a.t - b.t);
+    if (!list.length) { graph.replaceChildren(h('p', {class: 'gws-empty'}, 'Your commits will appear here as a graph.')); return; }
+    const tips = [['main', S.refs.main], ['main', S.remote && S.remote.refs.main]];
+    Object.keys(S.refs).filter(b => b !== 'main').forEach(b => tips.push([b, S.refs[b]]));
+    if (S.remote) Object.keys(S.remote.refs).filter(b => b !== 'main').forEach(b => tips.push([b, S.remote.refs[b]]));
+    const laneOf = {}, lanes = ['main'], owner = {};
+    tips.forEach(([b, id]) => { if (!lanes.includes(b)) lanes.push(b); let x = id; while (x && !(x in owner)) { owner[x] = b; x = S.commits[x].parents[0]; } });
+    list.forEach(cm => { if (!(cm.id in owner)) owner[cm.id] = cm.branch && lanes.includes(cm.branch) ? cm.branch : 'main'; laneOf[cm.id] = lanes.indexOf(owner[cm.id]); });
+    const X = i => 22 + i * 64, Y = l => 44 + l * 66, pos = {};
+    list.forEach((cm, i) => { pos[cm.id] = [X(i), Y(laneOf[cm.id])]; });
+    const colors = ['#4fc1ff', '#c586c0', '#73c991', '#e2c08d', '#f48771'];
+    const W = X(list.length) + 110, H = Y(lanes.length - 1) + 64;
+    const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+    const mk = (tag, attrs, text) => { const e = document.createElementNS(ns, tag); Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v)); if (text != null) e.textContent = text; return e; };
+    svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Commit graph with ' + list.length + ' commits');
+    list.forEach(cm => cm.parents.forEach(p => {
+      if (!pos[p]) return;
+      const [x1, y1] = pos[p], [x2, y2] = pos[cm.id];
+      svg.append(mk('path', {d: y1 === y2 ? `M${x1} ${y1}L${x2} ${y2}` : `M${x1} ${y1}C${x1 + 30} ${y1} ${x2 - 30} ${y2} ${x2} ${y2}`, stroke: colors[laneOf[y1 === y2 ? cm.id : (laneOf[cm.id] ? cm.id : p)] % 5], 'stroke-width': 2.5, fill: 'none'}));
+    }));
+    const head = E.headId();
+    list.forEach(cm => {
+      const [x, y] = pos[cm.id], col = colors[laneOf[cm.id] % 5];
+      const g = mk('g', {});
+      g.append(mk('title', {}, E.short(cm.id) + ' ' + cm.msg));
+      g.append(mk('circle', {cx: x, cy: y, r: cm.parents.length > 1 ? 8 : 7, fill: cm.id === head ? col : '#1f1f1f', stroke: col, 'stroke-width': 2.5}));
+      const up = laneOf[cm.id] === 0;
+      g.append(mk('text', {x, y: up ? y + 22 : y - 13, 'text-anchor': 'middle', class: 'gws-sha'}, E.short(cm.id).slice(0, 5)));
+      const labels = [];
+      Object.keys(S.refs).forEach(b => { if (S.refs[b] === cm.id) labels.push((b === S.head ? 'HEAD → ' : '') + b); });
+      if (S.remote) Object.keys(S.remote.refs).forEach(b => { if (S.remote.refs[b] === cm.id) labels.push('origin/' + b); });
+      labels.forEach((t, k) => g.append(mk('text', {x: x - 6, y: up ? y - 13 - k * 12 : y + 24 + k * 12, class: 'gws-ref' + (t.startsWith('origin') ? ' remote' : t.startsWith('HEAD') ? ' head' : '')}, t)));
+      svg.append(g);
+    });
+    graph.replaceChildren(svg);
+    graph.scrollLeft = graph.scrollWidth;
+  }
+  function ghAct(fn) { return editable ? () => { fn(); paint(); persist(); } : () => {}; }
+  function drawGh() {
+    const url = 'github.com/' + S.user + (S.gh.created ? '/' + S.gh.created : '');
+    const top = h('div', {class: 'gh-bar'}, h('span', {class: 'gh-dot'}), h('span', {class: 'gh-url'}, 'https://' + url), h('span', {class: 'gh-sim'}, 'Simulated for practice'));
+    if (!S.gh.created) {
+      const name = h('input', {value: 'clinic-booking', 'aria-label': 'Repository name'});
+      gh.replaceChildren(top, h('div', {class: 'gh-page'}, h('h3', {}, 'Create a new repository'),
+        h('p', {class: 'gh-muted'}, 'A repository contains all project files, including the revision history.'),
+        h('label', {class: 'gh-lbl'}, 'Owner / Repository name', h('div', {class: 'row nowrap'}, h('span', {class: 'gh-owner'}, S.user + ' /'), name)),
+        h('p', {class: 'gh-muted'}, '● Public: anyone on the internet can see this repository.'),
+        h('p', {class: 'gh-muted'}, 'Leave "Add a README" unticked: your project already has files.'),
+        h('button', {type: 'button', class: 'gh-green', disabled: !editable, onclick: ghAct(() => {
+          const n = name.value.trim();
+          if (!/^[\w.-]{1,60}$/.test(n)) { toast('Use letters, numbers, dots or dashes for the repository name.', true); return; }
+          S.gh.created = n;
+        })}, 'Create repository')));
+      return;
+    }
+    const R = S.remote && E.repoReachable() ? S.remote.refs : {};
+    const branches = Object.keys(R);
+    const httpsUrl = 'https://github.com/' + S.user + '/' + S.gh.created + '.git';
+    const nav = h('div', {class: 'gh-tabs'}, ...[['code', 'Code'], ['pulls', 'Pull requests' + (S.prs.filter(p => p.state === 'open').length ? ' ' + S.prs.filter(p => p.state === 'open').length : '')]].map(([k, l]) =>
+      h('button', {type: 'button', class: ghView.page === k || (k === 'pulls' && ghView.page === 'pr') ? 'on' : '', onclick: () => { ghView.page = k; drawGh(); }}, l)));
+    const head = h('div', {class: 'gh-repohead'}, h('strong', {}, S.user + ' / ' + S.gh.created), h('span', {class: 'gh-pill'}, 'Public'));
+    let body;
+    if (!branches.length) {
+      body = h('div', {class: 'gh-page'}, h('h4', {}, 'Quick setup'), h('p', {class: 'gh-muted'}, 'Push an existing repository from the command line:'),
+        h('pre', {class: 'gh-pre'}, 'git remote add origin ' + httpsUrl + '\ngit branch -M main\ngit push -u origin main'),
+        h('button', {type: 'button', class: 'gh-btn', onclick: () => { navigator.clipboard && navigator.clipboard.writeText(httpsUrl).then(() => toast('Repository URL copied.'), () => {}); }}, 'Copy URL'),
+        S.remote && !E.repoReachable() ? h('p', {class: 'gh-warn'}, 'Your remote points to ' + S.remote.url + ', which is not this repository. Fix it with: git remote set-url origin ' + httpsUrl) : null);
+    } else if (ghView.page === 'code') {
+      if (!R[ghView.branch]) ghView.branch = R.main ? 'main' : branches[0];
+      const tip = R[ghView.branch], tree = E.treeOf(tip);
+      const count = E.ancestors(tip).size;
+      const ready = branches.filter(b => b !== 'main' && R.main && !E.isAncestor(R[b], R.main) && !S.prs.some(p => p.branch === b && p.state === 'open'));
+      const lastTouch = f => { let best = null; E.ancestors(tip).forEach(id => { const cm = S.commits[id], p = S.commits[cm.parents[0]]; if ((p ? p.tree[f] : undefined) !== cm.tree[f] && (!best || cm.t > best.t)) best = cm; }); return best; };
+      body = h('div', {class: 'gh-page'},
+        ready.map(b => h('div', {class: 'gh-banner'}, h('span', {}, h('b', {}, b), ' had recent pushes'), h('button', {type: 'button', class: 'gh-green', disabled: !editable, onclick: () => { ghView = {page: 'newpr', branch: b}; drawGh(); }}, 'Compare & pull request'))),
+        h('div', {class: 'row spread'}, h('label', {class: 'gh-branch'}, '⑂ ', h('select', {onchange: e => { ghView.branch = e.target.value; drawGh(); }}, branches.map(b => h('option', {value: b, selected: b === ghView.branch}, b)))),
+          h('span', {class: 'gh-muted'}, count + ' commit' + (count === 1 ? '' : 's'))),
+        h('div', {class: 'gh-files'}, h('div', {class: 'gh-fhead'}, h('b', {}, S.commits[tip].author), ' ', S.commits[tip].msg.split('\n')[0], h('span', {class: 'gh-muted'}, ' · ' + E.short(tip))),
+          Object.keys(tree).sort().map(f => { const lt = lastTouch(f); return h('div', {class: 'gh-frow'}, h('span', {}, '📄 ' + f), h('span', {class: 'gh-muted'}, lt ? lt.msg.split('\n')[0] : '')); })),
+        tree['README.md'] ? h('div', {class: 'gh-readme'}, h('div', {class: 'gh-fhead'}, 'README.md'), h('pre', {}, tree['README.md'])) : null,
+        tree['.env'] ? h('p', {class: 'gh-warn'}, '⚠ .env is public in this repository. Anyone can read the password inside it.') : null);
+    } else if (ghView.page === 'newpr') {
+      const b = ghView.branch, commits = [...E.ancestors(R[b])].filter(id => !E.ancestors(R.main).has(id)).map(id => S.commits[id]).sort((x, y) => x.t - y.t);
+      const title = h('input', {value: commits.length ? commits[commits.length - 1].msg.split('\n')[0] : b, 'aria-label': 'Pull request title'});
+      const desc = h('textarea', {rows: 3, placeholder: 'What does this change do, and how did you test it?', 'aria-label': 'Pull request description'});
+      body = h('div', {class: 'gh-page'}, h('h3', {}, 'Open a pull request'), h('p', {class: 'gh-muted'}, 'base: main ← compare: ' + b + ' · ' + commits.length + ' commit' + (commits.length === 1 ? '' : 's')),
+        h('label', {class: 'gh-lbl'}, 'Title', title), h('label', {class: 'gh-lbl'}, 'Description', desc),
+        h('div', {class: 'row'}, h('button', {type: 'button', class: 'gh-green', disabled: !editable, onclick: ghAct(() => {
+          const n = S.prs.length + 1;
+          S.prs.push({n, branch: b, title: title.value.trim() || b, body: desc.value.trim(), state: 'open'});
+          ghView = {page: 'pr', pr: n};
+        })}, 'Create pull request'), h('button', {type: 'button', class: 'gh-btn', onclick: () => { ghView = {page: 'code', branch: 'main'}; drawGh(); }}, 'Cancel')),
+        h('h4', {}, 'Files changed'), h('div', {class: 'gh-diff'}, E.diffText(E.treeOf(E.mergeBase(R.main, R[b])), E.treeOf(R[b])).map(l => h('div', {}, seg(l)))));
+    } else if (ghView.page === 'pulls') {
+      body = h('div', {class: 'gh-page'}, S.prs.length ? S.prs.slice().reverse().map(p => h('button', {type: 'button', class: 'gh-prrow', onclick: () => { ghView = {page: 'pr', pr: p.n}; drawGh(); }},
+        h('span', {class: 'gh-state ' + p.state}, p.state === 'merged' ? 'Merged' : 'Open'), ' ', h('b', {}, p.title), h('span', {class: 'gh-muted'}, ' #' + p.n + ' · ' + p.branch + ' → main')))
+        : h('p', {class: 'gh-muted'}, 'No pull requests yet. Push a branch, then use Compare & pull request on the Code tab.'));
+    } else {
+      const p = S.prs.find(x => x.n === ghView.pr);
+      const tipB = R[p.branch], tipM = R.main;
+      let mergeArea;
+      if (p.state === 'merged') {
+        mergeArea = h('div', {class: 'gh-merged'}, h('b', {}, 'Pull request successfully merged and closed'), h('p', {class: 'gh-muted'}, 'Merge commit ' + E.short(p.commit) + ' is on main. Run git pull to bring it to your computer.'),
+          R[p.branch] ? h('button', {type: 'button', class: 'gh-btn', disabled: !editable, onclick: ghAct(() => { delete S.remote.refs[p.branch]; })}, 'Delete branch') : h('p', {class: 'gh-muted'}, 'Branch ' + p.branch + ' deleted.'));
+      } else if (!tipB) mergeArea = h('p', {class: 'gh-warn'}, 'The branch ' + p.branch + ' no longer exists on GitHub.');
+      else {
+        const base = E.mergeBase(tipM, tipB), A = E.treeOf(base), O = E.treeOf(tipM), T = E.treeOf(tipB);
+        const result = {}; let conflict = false;
+        new Set(Object.keys(A).concat(Object.keys(O), Object.keys(T))).forEach(f => {
+          if (O[f] === T[f]) { if (O[f] != null) result[f] = O[f]; return; }
+          if (A[f] === O[f]) { if (T[f] != null) result[f] = T[f]; return; }
+          if (A[f] === T[f]) { if (O[f] != null) result[f] = O[f]; return; }
+          if (O[f] == null || T[f] == null) { conflict = true; return; }
+          const m = gitMerge3(A[f], O[f], T[f], p.branch); if (m.conflict) conflict = true; result[f] = m.text;
+        });
+        let armed = false;
+        const btn = h('button', {type: 'button', class: 'gh-green', disabled: !editable || conflict}, 'Merge pull request');
+        btn.onclick = () => {
+          if (!armed) { armed = true; btn.textContent = 'Confirm merge'; return; }
+          ghAct(() => {
+            const id = E.makeCommit('Merge pull request #' + p.n + ' from ' + S.user + '/' + p.branch + '\n\n' + p.title, [tipM, tipB], result, 'main');
+            S.remote.refs.main = id; p.state = 'merged'; p.commit = id;
+          })();
+        };
+        mergeArea = h('div', {class: 'gh-mergebox'}, conflict ? h('p', {class: 'gh-warn'}, 'This branch has conflicts that must be resolved. Merge main into ' + p.branch + ' on your computer, fix the conflict, commit and push.')
+          : h('p', {}, '✓ This branch has no conflicts with the base branch.'), h('p', {class: 'gh-muted'}, 'In a company, a teammate approves the review and automated tests (CI) must pass before this button turns on.'), btn);
+      }
+      body = h('div', {class: 'gh-page'}, h('h3', {}, p.title, h('span', {class: 'gh-muted'}, ' #' + p.n)), h('p', {}, h('span', {class: 'gh-state ' + p.state}, p.state === 'merged' ? 'Merged' : 'Open'), ' ' + S.user + ' wants to merge ' + p.branch + ' into main'),
+        p.body ? h('div', {class: 'gh-desc'}, p.body) : h('p', {class: 'gh-muted'}, 'No description. Good pull requests say what changed and how it was tested.'), mergeArea);
+    }
+    gh.replaceChildren(top, head, nav, body);
+  }
+  // reset
+  let armedReset = false;
+  const resetBtn = h('button', {type: 'button', class: 'gws-iconbtn', disabled: !editable, onclick: () => {
+    if (!armedReset) { armedReset = true; resetBtn.textContent = 'Click again to start over'; setTimeout(() => { armedReset = false; resetBtn.textContent = 'Start over'; }, 4000); return; }
+    S = gitNew(lab); armedReset = false; resetBtn.textContent = 'Start over'; ghView = {page: 'code', branch: 'main'};
+    drawOut(); paint(); loadEditor(); persist(); toast('Workspace reset.');
+  }}, 'Start over');
+  const el = h('div', {class: 'gws'},
+    h('div', {class: 'gws-title'}, h('span', {}, 'clinic-booking — Visual Studio Code'), h('span', {class: 'gws-badge'}, 'Lab workspace · behaves like real Git'), resetBtn),
+    h('div', {class: 'gws-grid'},
+      h('aside', {class: 'gws-exp'}, h('div', {class: 'gws-h'}, 'Explorer', newBtn), h('div', {class: 'gws-proj'}, 'CLINIC-BOOKING'), newRow, fileList,
+        h('p', {class: 'gws-legend'}, 'U untracked · M modified · A staged · I ignored')),
+      h('section', {class: 'gws-main'}, mainTabs, edPane, gh),
+      h('aside', {class: 'gws-git'}, h('div', {class: 'gws-h'}, 'Git view'), places, h('div', {class: 'gws-h'}, 'Commit graph'), graph),
+      h('section', {class: 'gws-term'}, h('div', {class: 'gws-h'}, 'Terminal · bash'), out, h('label', {class: 'gws-line'}, ps, input))),
+    !editable && S.cmds.length ? h('details', {class: 'gws-hist'}, h('summary', {}, 'All ' + S.cmds.length + ' commands typed'), h('ol', {}, S.cmds.map(c => h('li', {}, h('code', {}, c))))) : null);
+  if (!S.out.length) S.out.push(L0('This is the clinic-booking folder. Type help to see the commands, or start with: git config user.name "Your Name"'));
+  function L0(t) { return {t, c: 'd'}; }
+  drawOut(); setMain('editor'); paint(); loadEditor();
+  out.onclick = () => input.focus();
+  return {el, check: () => Promise.resolve(gitCheck(lab, S)), refreshPreview: () => {}, setTask: () => {}};
 }
 
 // ================= live presence (students) =================
@@ -2495,7 +3310,7 @@ function studentCourse() {
   const resume = labs.filter(l => l.sub && (l.sub.status === 'draft' || l.sub.status === 'returned') && l.assignment && l.assignment.open)[0];
   const toc = c.modules.map(m => {
     const mine = labs.filter(l => l.module === m.n);
-    const done = mine.filter(l => l.sub && (l.sub.status === 'submitted' || l.sub.status === 'graded' || l.sub.status === 'read')).length;
+    const done = mine.filter(l => l.sub && (l.sub.status === 'submitted' || l.sub.status === 'graded' || l.sub.status === 'read' || l.sub.status === 'done')).length;
     return h('li', {class: 'toc-mod' + (mine.length ? '' : ' locked')},
       h('button', {type: 'button', class: 'toc-row', onclick: () => go(() => studentModule(m.n))},
         h('span', {class: 'toc-n'}, String(m.n).padStart(2, '0')), h('span', {class: 'toc-title'}, m.title), h('span', {class: 'leader'}),
@@ -2520,8 +3335,19 @@ function studentModule(n) {
     h('section', {class: 'card objectives'}, h('h3', {}, 'By the end of this module you can'), h('ol', {}, m.objectives.map(o => h('li', {}, o)))),
     studentSlides(m),
     h('h2', {class: 'section'}, 'Activities'),
-    labs.length ? h('div', {class: 'acts'}, labs.map(actRow))
+    labs.length ? sessionGroups(m, labs, list => h('div', {class: 'acts'}, list.map(actRow)))
       : h('div', {class: 'notice'}, 'No activities are open in this module yet.'));
+}
+/** The school SAS runs each module as Session 1 and Session 2; activities with a session number are grouped the same way. */
+const SAS_FLOW = ['Start of the Lesson', 'Try It Out', "Let's Learn", "Let's Practice", 'Think About'];
+function sessionGroups(m, labs, draw) {
+  const sessions = (m.sessions || []).filter(se => labs.some(l => l.session === se.n));
+  if (!sessions.length) return draw(labs);
+  const rest = labs.filter(l => !sessions.some(se => se.n === l.session));
+  return [sessions.map(se => h('section', {class: 'sess'},
+    h('div', {class: 'sess-head'}, h('span', {class: 'sess-n'}, 'Session ' + se.n), h('strong', {}, se.title), se.minutes ? h('span', {class: 'muted small'}, se.minutes + ' min') : null),
+    h('ol', {class: 'sas-flow', 'aria-label': 'How this session runs'}, SAS_FLOW.map(x => h('li', {}, x))),
+    draw(labs.filter(l => l.session === se.n)))), rest.length ? draw(rest) : null];
 }
 function studentGrades() {
   const g = (boot.grades || {})[S.subject] || {components: {}};
@@ -2624,15 +3450,16 @@ async function studentLab(labId, teacherPreview, startStep) {
   document.onvisibilitychange = () => { if (document.visibilityState === 'hidden') save(); };
 
   if (isForm) form = formView(lab, answers, {editable: editable || preview, marks, onChange: changed});
-  else { list = checklist(lab); work = workspace(lab, files, {editable, onChange: changed}); }
+  else { list = checklist(lab); work = (lab.type === 'git' ? gitWorkspace : workspace)(lab, files, {editable, onChange: changed}); }
 
-  const submitBtn = h('button', {type: 'button', disabled: !editable || preview}, 'Submit to instructor');
+  const submitLabel = lab.component === 'warmup' ? 'I\'m done' : 'Submit to instructor';
+  const submitBtn = h('button', {type: 'button', disabled: !editable || preview}, submitLabel);
   let armed = false;
   submitBtn.onclick = async () => {
     if (!armed) {
       armed = true;
       submitBtn.textContent = 'Click again to confirm' + (isForm ? '' : ' (' + score + '% auto-check)');
-      setTimeout(() => { armed = false; submitBtn.textContent = 'Submit to instructor'; }, 5000);
+      setTimeout(() => { armed = false; submitBtn.textContent = submitLabel; }, 5000);
       return;
     }
     submitBtn.disabled = true; submitBtn.textContent = 'Submitting…';
@@ -2641,13 +3468,13 @@ async function studentLab(labId, teacherPreview, startStep) {
       const res = await api('submitLab', lab.id, payload());
       try { localStorage.removeItem(storeKey); } catch (e) { /* ignore */ }
       leaving = null; document.onvisibilitychange = null;
-      toast(res && res.status === 'graded' ? 'Submitted and auto-graded: ' + res.grade + '.' : 'Submitted. Your instructor will review it.');
+      toast(res && res.status === 'graded' ? 'Submitted and auto-graded: ' + res.grade + '.' : res && res.status === 'done' ? 'Saved. You will see these answers again in the Reflection.' : 'Submitted. Your instructor will review it.');
       LAB_CACHE.delete(lab.id); prefetchLab(lab.id);   // load the submitted lab while the grades refresh
       boot = await api('getBootstrap');
       studentLab(lab.id);
     } catch (e) {
       toast(errMsg(e), true);
-      submitBtn.disabled = false; armed = false; submitBtn.textContent = 'Submit to instructor';
+      submitBtn.disabled = false; armed = false; submitBtn.textContent = submitLabel;
     }
   };
 
@@ -2661,13 +3488,13 @@ async function studentLab(labId, teacherPreview, startStep) {
       h('pre', {}, sub.feedback)));
   } else if (st === 'graded') notices.push(h('div', {class: 'notice'}, h('strong', {}, 'Grade: ' + sub.grade)));
   if (!editable && !preview) {
-    notices.push(h('div', {class: 'notice'}, st === 'submitted' ? 'Submitted ' + fmtDate(sub.submittedAt) + '. Waiting for your instructor. Your work is read-only.'
+    notices.push(h('div', {class: 'notice'}, st === 'done' ? 'Done ' + fmtDate(sub.submittedAt) + '. You will compare these answers with what you learned in the Reflection.' : st === 'submitted' ? 'Submitted ' + fmtDate(sub.submittedAt) + '. Waiting for your instructor. Your work is read-only.'
       : st === 'graded' ? 'Graded. Your work is read-only.' : 'Closed. Your work is read-only.'));
   }
 
   // Two steps: 1 Lesson (full-width reading) → 2 the activity. Students who already started open on step 2;
   // the lesson stays one click away in a drawer while they work.
-  const doing = {practice: "Let's Practice", quiz: 'Quiz', reflection: 'Reflection', project: 'Project'}[lab.component] || 'Activity';
+  const doing = {practice: "Let's Practice", quiz: 'Quiz', reflection: 'Reflection', project: 'Project', warmup: 'Your answers'}[lab.component] || 'Activity';
   const short = lab.subtitle.split(/\s*·\s*/)[0];
   let step = startStep || (sub || restored ? 'work' : 'learn');
   let checked = false;
@@ -2698,7 +3525,7 @@ async function studentLab(labId, teacherPreview, startStep) {
       h('div', {class: 'panel'}, reflect,
         h('div', {class: 'row spread', style: 'margin-top:10px'}, status,
           h('div', {class: 'row'},
-            isForm ? null : h('button', {type: 'button', class: 'ghost', onclick: () => {
+            isForm || lab.type === 'git' ? null : h('button', {type: 'button', class: 'ghost', onclick: () => {
               if (lab.server) return download('server.js', files.js, 'text/javascript');
               download('index.html', files.html, 'text/html');
               if ((lab.files || []).includes('css')) download('style.css', files.css, 'text/css');
@@ -2749,6 +3576,26 @@ async function studentLab(labId, teacherPreview, startStep) {
   if ('ResizeObserver' in window) new ResizeObserver(() => document.documentElement.style.setProperty('--labhead', labHead.offsetHeight + 'px')).observe(labHead);
   view(labHead, notices, body);
   setStep(step, false);
+  if (lab.component === 'reflection' && !preview) revisitWarmups(lab, workView);
+}
+/** Reflection: put the student's own Start of the Lesson answers above the questions, so Think Back compares before and after. */
+async function revisitWarmups(lab, host) {
+  const ups = (boot.labs || []).filter(l => l.subject === lab.subject && l.module === lab.module && l.component === 'warmup');
+  if (!ups.length) return;
+  const box = h('details', {class: 'panel revisit', open: true}, h('summary', {}, h('strong', {}, 'Your Start of the Lesson answers'), h('span', {class: 'muted small'}, ' · what you wrote before the lessons')));
+  const section = host.querySelector('section');
+  if (!section) return;
+  section.prepend(box);
+  for (const u of ups) {
+    try {
+      const d = await api('openLab', u.id);
+      const ans = d.sub && Array.isArray(d.sub.answers) ? d.sub.answers : [];
+      const pairs = d.lab.items.map((it, i) => [it, ans[i]]).filter(([, a]) => a != null && String(a).trim());
+      box.append(h('h4', {}, u.subtitle.split(/\s*·\s*/).slice(1).join(' · ') || u.subtitle),
+        pairs.length ? h('dl', {class: 'revisit-list'}, pairs.map(([it, a]) => [h('dt', {}, rich(it.q)), h('dd', {}, String(a))]))
+          : h('p', {class: 'muted small'}, 'You did not answer this one. That is fine: answer the Reflection from what you know now.'));
+    } catch (e) { /* closed or not started: nothing to show */ }
+  }
 }
 /** The lesson as a readable article plus a clickable outline. */
 function lessonArticle(lab, video) {
@@ -2777,7 +3624,8 @@ function lessonArticle(lab, video) {
     parts.forEach(([, el]) => io.observe(el));
   }
   // Practices point back to their module's Lesson, where the concepts are taught in full.
-  const ml = lab.type !== 'reading' && (boot.labs || []).find(l => l.subject === lab.subject && l.module === lab.module && l.component === 'lesson');
+  const lessons = lab.type === 'reading' ? [] : (boot.labs || []).filter(l => l.subject === lab.subject && l.module === lab.module && l.component === 'lesson');
+  const ml = lessons.find(l => lab.session && l.session === lab.session) || lessons[0];
   const banner = ml ? h('aside', {class: 'l-note tip lesson-link'}, h('strong', {}, 'New to this topic?'),
     h('div', {}, 'Read the ', h('button', {type: 'button', class: 'linkish', onclick: () => go(() => studentLab(ml.id, boot.user.role === 'teacher'))}, ml.subtitle),
       ' first. This page is the short guide for this practice.')) : null;
@@ -2857,9 +3705,10 @@ async function teacherSubs() {
   const {students, assignment} = data;
   const count = s => students.filter(x => x.status === s).length;
   const withWork = students.filter(s => s.status !== 'none');
-  const isLesson = (boot.labs.find(l => l.id === T.labId) || {}).component === 'lesson';
+  const comp = (boot.labs.find(l => l.id === T.labId) || {}).component;
+  const isLesson = comp === 'lesson';
   out.replaceChildren(
-    h('div', {class: 'stats'}, (isLesson ? [['Read', count('read')], ['Not yet', students.length - count('read')]] : [['Submitted', count('submitted')], ['Graded', count('graded')], ['In progress', count('draft') + count('returned')], ['Not started', count('none')]])
+    h('div', {class: 'stats'}, (isLesson ? [['Read', count('read')], ['Not yet', students.length - count('read')]] : comp === 'warmup' ? [['Done', count('done')], ['In progress', count('draft')], ['Not started', count('none')]] : [['Submitted', count('submitted')], ['Graded', count('graded')], ['In progress', count('draft') + count('returned')], ['Not started', count('none')]])
       .map(([k, v]) => h('div', {class: 'stat'}, h('span', {}, k), h('strong', {}, v)))),
     h('p', {}, assignment ? (assignment.open ? 'Open · ' + fmtDue(assignment.due) : 'Closed') : 'Not opened yet (see Modules).'),
     h('div', {class: 'tablewrap'}, h('table', {},
@@ -2883,7 +3732,7 @@ async function teacherReview(email, queue, back) {
   const student = queue.find(s => s.email === email) || {name: email};
   const files = {html: sub.html || '', css: sub.css || '', js: sub.js || ''};
   const list = isForm ? null : checklist(lab);
-  const work = isForm ? null : workspace(lab, files, {editable: false});
+  const work = isForm ? null : (lab.type === 'git' ? gitWorkspace : workspace)(lab, files, {editable: false});
   const form = isForm ? formView(lab, lab.items.map((it, i) => Array.isArray(sub.answers) && sub.answers[i] != null ? sub.answers[i] : ''), {editable: false, marks: score.marks, keys}) : null;
   const grade = h('input', {type: 'number', min: 0, max: 100, step: 'any', value: sub.grade ?? (score && score.auto !== '' ? score.auto : sub.auto) ?? ''});
   const feedback = h('textarea', {rows: 5, maxlength: 2000, value: sub.feedback || ''});
@@ -2898,7 +3747,7 @@ async function teacherReview(email, queue, back) {
     } catch (e) { toast(errMsg(e), true); }
   }
   const textCount = isForm ? lab.items.filter(it => it.kind !== 'choice').length : 0;
-  const summary = isForm ? h('div', {},
+  const summary = isForm && lab.component === 'warmup' ? h('p', {class: 'muted small'}, 'Ungraded warm-up.') : isForm ? h('div', {},
     h('p', {class: 'big'}, score.total ? score.right + ' / ' + score.total : '—'),
     h('p', {class: 'muted small'}, score.total ? 'Choice items correct (' + score.auto + '%).' : 'No answer key yet: set it in Modules → Answer key.'),
     textCount ? h('p', {class: 'muted small'}, textCount + ' written/link item(s) to check yourself.') : null) : list.el;
@@ -2914,11 +3763,12 @@ async function teacherReview(email, queue, back) {
         summary,
         lab.reflection ? [h('h3', {}, 'Reflection'), h('p', {class: 'muted small'}, lab.reflection),
           h('div', {class: 'notice'}, h('pre', {}, sub.reflection || '(none)'))] : null,
+        lab.component === 'warmup' ? h('p', {class: 'muted small'}, 'Start of the Lesson answers are not graded. Use them to see what the class already knows.') : [
         h('label', {}, 'Grade (0–100)', grade),
         h('label', {}, 'Feedback to student', feedback),
         h('div', {class: 'row', style: 'margin-top:8px'},
           h('button', {type: 'button', onclick: () => act('grade')}, 'Save grade'),
-          h('button', {type: 'button', class: 'warn', onclick: () => act('return')}, 'Return for revision'))))));
+          h('button', {type: 'button', class: 'warn', onclick: () => act('return')}, 'Return for revision'))]))));
   if (!isForm) {
     work.refreshPreview();
     const result = await work.check();
@@ -2979,7 +3829,9 @@ function teacherModules() {
       m.slides ? slidesAdmin(m) : null,
       h('div', {class: 'acts-admin'},
         h('div', {class: 'arow ahead', 'aria-hidden': 'true'}, h('span', {}, 'Activity'), h('span', {}, 'Students'), h('span', {}, 'Due'), h('span', {}, 'Grading'), h('span', {}, 'Video'), h('span', {})),
-        labs.map(lab => activityAdmin(lab, asg(lab.id)))));
+        (m.sessions || []).length ? (m.sessions || []).map(se => [h('div', {class: 'arow sess-row'}, h('span', {}, h('b', {}, 'Session ' + se.n), ' · ' + se.title + (se.minutes ? ' · ' + se.minutes + ' min' : ''))),
+          labs.filter(l => l.session === se.n).map(lab => activityAdmin(lab, asg(lab.id)))]).concat(labs.filter(l => !(m.sessions || []).some(se => se.n === l.session)).map(lab => activityAdmin(lab, asg(lab.id))))
+          : labs.map(lab => activityAdmin(lab, asg(lab.id)))));
   });
   const later = empty.length ? h('section', {class: 'panel later'}, h('h2', {class: 'section'}, 'Not built yet'),
     h('ol', {}, empty.map(m => h('li', {}, h('span', {class: 'mod-n'}, m.n), m.title)))) : null;
@@ -3003,7 +3855,7 @@ function activityAdmin(lab, a) {
     row.classList.remove('saving');
   };
   open.onchange = save; due.onchange = save;
-  const name = lab.subtitle.replace(/^Let's Practice /, '');
+  const name = lab.subtitle.replace(/^Let's Practice /, '').replace(/^Start of the Lesson · /, '');
   row.append(
     h('span', {class: 'aname'}, compBadge(lab.component), h('span', {}, name)),
     h('label', {class: 'aopen'}, open, state),
@@ -3014,7 +3866,7 @@ function activityAdmin(lab, a) {
   return row;
 }
 function gradingCell(lab) {
-  if (!lab.hasKey) return h('span', {class: 'muted small'}, lab.type === 'code' ? 'Auto-checked' : 'You grade');
+  if (!lab.hasKey) return h('span', {class: 'muted small'}, lab.type === 'code' || lab.type === 'git' ? 'Auto-checked' : lab.component === 'warmup' ? 'Not graded' : 'You grade');
   const n = (boot.keyCounts || {})[lab.id] || 0, total = lab.choices || 0;
   const btn = h('button', {type: 'button', class: 'keybtn sm ' + (n >= total ? 'ok' : 'warn'), title: 'Set the correct answers'},
     (n >= total ? '✓ Key ' : '⚠ Key ') + n + '/' + total);

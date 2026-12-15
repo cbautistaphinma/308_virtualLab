@@ -7,7 +7,7 @@ const root = __dirname + '/../apps-script/';
 const app = vm.createContext({Session: {getScriptTimeZone: () => 'Asia/Manila'},
   Utilities: {formatDate: d => d.toISOString().slice(0, 10)}});
 vm.runInContext(readFileSync(root + 'Code.gs', 'utf8') + '\n' + readFileSync(root + 'Labs.gs', 'utf8') +
-  '\n' + readFileSync(root + 'Slides.gs', 'utf8') + '\nthis.SLIDES_ = SLIDES_; this.LABS_ = LABS_; this.S_ = S_; this.TABLES_ = TABLES_;', app);
+  '\n' + readFileSync(root + 'Slides.gs', 'utf8') + '\nthis.SLIDES_ = SLIDES_; this.LABS_ = LABS_; this.COURSES_ = COURSES_; this.S_ = S_; this.TABLES_ = TABLES_;', app);
 
 const teachers = [['Teacher@phinmaed.com', 'Ma\'am Cruz']];
 const directory = [
@@ -127,6 +127,12 @@ test('lab catalog is well formed', () => {
       assert.ok(lab.lesson.length >= 5, lab.id + ': a Lesson needs real content');
       for (const sc of lab.selfcheck || []) assert.ok(sc.why && sc.choices[sc.answer] != null, lab.id + ': self-check needs an answer and a why');
       for (const sct of lab.lesson) if (sct.visual) assert.ok(sct.caption, lab.id + ': every Lesson diagram needs a caption');
+      continue;
+    }
+    if (lab.type === 'git') {
+      assert.ok(lab.reflection && lab.tasks.length > 0 && lab.starter && lab.starter.files, lab.id + ': git labs need tasks, a reflection and starter files');
+      const tests = ['identity', 'init', 'commits', 'ignore', 'branchCommit', 'pushed', 'prMerged', 'synced'];
+      for (const task of lab.tasks) assert.ok(task.hint && task.checks.length === 1 && task.checks[0].type === 'git' && tests.includes(task.checks[0].test), lab.id + ': bad git task ' + task.text);
       continue;
     }
     assert.equal(lab.type, 'code');
@@ -413,4 +419,20 @@ test('live slides: students follow the presenter, never get ahead, never get the
     email = 'ana@phinmaed.com'; user = {role: 'student', subjects: ['ITE 308']};
     assert.equal(app.followLive('ITE 308', id, 0).ended, true);
   } finally { app.currentUser_ = saved.cu; app.requireTeacher_ = saved.rt; app.students_ = saved.st; }
+});
+
+test('Start of the Lesson (warmup) is saved as done and never graded; sessions reach the outline', () => {
+  const w = app.LABS_.find(l => l.component === 'warmup');
+  assert.ok(w, 'no warm-up yet');
+  assert.equal(w.type, 'form');
+  assert.ok(w.items.every(it => it.kind !== 'choice'), 'warm-ups are open recall, not a quiz');
+  const work = app.cleanWork_(w, {answers: w.items.map(() => 'I think it saves a copy of my files somewhere safe for later')}, true);
+  assert.equal(app.autoGrade_(w, work, {}), null);
+  const g = app.computeGrades_([w], [{labId: w.id, open: true, due: '2026-01-01'}], [{labId: w.id, status: 'done'}], 0, 0, '2026-12-15');
+  assert.equal(g.final, null);
+  const out = app.courseOutline_(w.subject).modules.find(m => m.n === w.module);
+  assert.ok(out.sessions.length >= 1);
+  const mod = app.COURSES_[w.subject].modules.find(m => m.n === w.module);
+  for (const a of mod.activities) assert.ok(out.sessions.some(se => se.n === a.session), a.id + ': every activity in a session module needs a session');
+  assert.ok(mod.activities.some(a => a.component === 'reflection'), 'the Reflection revisits the warm-up answers');
 });

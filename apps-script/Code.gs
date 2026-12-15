@@ -248,7 +248,7 @@ function labById_(labId) {
 
 function labSummary_(lab) {
   return {id: lab.id, subject: lab.subject, tag: lab.tag, type: lab.type, title: lab.title, subtitle: lab.subtitle,
-    module: lab.module, component: lab.component, video: lab.video || '',
+    module: lab.module, component: lab.component, video: lab.video || '', session: lab.session || 0,
     hasKey: lab.type === 'form' && lab.items.some(it => it.kind === 'choice'),
     choices: lab.type === 'form' ? lab.items.filter(it => it.kind === 'choice').length : 0};
 }
@@ -257,7 +257,7 @@ function courseOutline_(subject) {
   const course = COURSES_[subject];
   if (!course) return {subject, title: subject, modules: []};
   return {subject, title: course.title, modules: course.modules.map(m => ({n: m.n, title: m.title,
-    objectives: m.objectives, activities: m.activities.map(a => a.id), slides: deck_(subject, m.n).length}))};
+    objectives: m.objectives, sessions: m.sessions || [], activities: m.activities.map(a => a.id), slides: deck_(subject, m.n).length}))};
 }
 
 // ---------- Teaching slides (Slides.gs): off for students until the teacher turns them on ----------
@@ -463,6 +463,7 @@ function complete_(answer, prompt, need) {
 
 /** Grade for a submission, or null when it cannot be graded yet (quiz key missing, no auto score). */
 function autoGrade_(lab, work, keys) {
+  if (lab.component === 'warmup') return null;   // Start of the Lesson: recall and predict, never graded
   let got = 0, max = 0, written = 0, done = 0;
   const notes = [];
   const reflectionLab = lab.component === 'reflection';
@@ -679,7 +680,7 @@ function saveWork_(labId, data, submit) {
   const apply = found => {
     const sub = found && found.sub;
     if (!canEdit_(assignment, sub)) {
-      throw new Error(sub && sub.status === 'submitted' ? 'Already submitted. Wait for your instructor to grade or return it.'
+      throw new Error(sub && sub.status === 'done' ? 'Already done. You will see these answers again in the Reflection.' : sub && sub.status === 'submitted' ? 'Already submitted. Wait for your instructor to grade or return it.'
         : sub && sub.status === 'graded' ? 'This lab is already graded.' : 'This lab is closed.');
     }
     const now = new Date();
@@ -688,7 +689,7 @@ function saveWork_(labId, data, submit) {
     if (!row[S_.status]) row[S_.status] = 'draft';
     ['html', 'css', 'answers', 'reflection', 'auto'].forEach(k => { row[S_[k]] = work[k]; });
     row[S_.saved] = now;
-    if (submit) { row[S_.status] = lab.type === 'reading' ? 'read' : 'submitted'; row[S_.submitted] = now; }
+    if (submit) { row[S_.status] = lab.type === 'reading' ? 'read' : lab.component === 'warmup' ? 'done' : 'submitted'; row[S_.submitted] = now; }
     if (graded) applyGrade_(row, graded, now);
     return row;
   };
